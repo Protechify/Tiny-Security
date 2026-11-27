@@ -1,0 +1,35 @@
+name: Build macOS DMG
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build universal macOS DMG
+    runs-on: macos-15
+    steps:
+      - name: Check out desktop helper
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build DMG
+        run: npm run dist:mac
+
+      - name: Upload DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinyMagiqSecurityCheck-macOS
+          path: release/TinyMagiqSecurityCheck.dmg
+          if-no-files-found: error
+          retention-days: 7

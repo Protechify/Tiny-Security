@@ -5,7 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import DeviceSecurity from '../modules/device-security';
 
-const VERSION = '1.0.1';
+const VERSION = '1.0.2';
 const STORAGE_KEY = 'tinymagiq-helper-credential';
 type OS = 'android' | 'ios';
 type Pairing = { origin: string; credential: string; deviceName: string; platform: OS };
@@ -17,10 +17,8 @@ const API_ORIGIN = (process.env.EXPO_PUBLIC_API_ORIGIN || 'https://tinymagiq-api
 const nativeModuleHelp = 'Device checks are not available in this app build. Install the TinyMagiq preview APK; Expo Go does not include the required Android module.';
 const androidChecks = [
   { id: 'os_version', title: 'Device and Android version' },
-  { id: 'update_status', title: 'System update status' },
   { id: 'security_patch', title: 'Security patch date' },
   { id: 'screen_lock', title: 'Secure screen lock' },
-  { id: 'encryption', title: 'Device encryption' },
 ];
 
 function secureOrigin(input: string) {

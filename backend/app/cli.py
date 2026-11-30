@@ -18,6 +18,8 @@ def main():
     create.add_argument('--organization', default='TinyMagiq')
     upgrade = commands.add_parser('upgrade-windows-checks')
     upgrade.add_argument('--organization', default='TinyMagiq')
+    upgrade_android = commands.add_parser('upgrade-android-checks')
+    upgrade_android.add_argument('--organization', default='TinyMagiq')
     commands.add_parser('purge-expired')
     args = parser.parse_args()
     with SessionLocal() as db:
@@ -70,6 +72,23 @@ def main():
                 print(f"Created rules version {current.version + 1}; added: {', '.join(added)}.")
             else:
                 print(f"Windows already has all five checks in rules version {current.version}; no change made.")
+        elif args.command == 'upgrade-android-checks':
+            organization = db.scalar(select(Organization).where(Organization.name == args.organization))
+            if not organization:
+                raise SystemExit(f"Organization not found: {args.organization}")
+            current = db.scalar(select(RuleVersion).where(RuleVersion.org_id == organization.id).order_by(RuleVersion.version.desc()).limit(1))
+            if not current:
+                raise SystemExit('No company rule version exists for this organization.')
+            data = current.data.copy()
+            defaults = starter_rules()['platforms']['android']
+            previous = data.setdefault('platforms', {}).setdefault('android', {})
+            data['platforms']['android'] = defaults
+            if previous != defaults:
+                db.add(RuleVersion(org_id=organization.id, version=current.version + 1, data=data))
+                db.commit()
+                print(f'Created rules version {current.version + 1}; Android now has three automatic checks.')
+            else:
+                print(f'Android already has the three automatic checks in rules version {current.version}; no change made.')
         else:
             count = 0
             for evidence in db.scalars(select(Evidence).where(Evidence.expires_at < now())):

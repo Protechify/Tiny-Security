@@ -5,7 +5,7 @@ from .models import RuleVersion, CheckDefinition, FirmwareReference, now
 
 PLATFORMS = ['windows', 'macos', 'android', 'ios', 'apple_watch', 'wear_os', 'other_watch', 'airpods']
 AUTO_CHECKS = {'windows': ['defender', 'updates', 'firewall', 'bitlocker', 'screen_lock'], 'macos': ['os_version', 'filevault', 'mac_firewall'], 'android': ['screen_lock', 'os_version', 'security_patch'], 'ios': ['os_version']}
-PLATFORM_CHECKS = {'windows': ['defender', 'firewall', 'bitlocker', 'screen_lock', 'updates'], 'macos': ['filevault', 'mac_firewall', 'screen_lock', 'updates'], 'android': ['screen_lock', 'updates'], 'ios': ['screen_lock', 'updates'], 'apple_watch': ['screen_lock', 'updates'], 'wear_os': ['screen_lock', 'updates'], 'other_watch': ['screen_lock', 'updates'], 'airpods': ['firmware']}
+PLATFORM_CHECKS = {'windows': ['defender', 'firewall', 'bitlocker', 'screen_lock', 'updates'], 'macos': ['filevault', 'mac_firewall', 'screen_lock', 'updates'], 'android': ['screen_lock', 'os_version', 'security_patch'], 'ios': ['screen_lock', 'updates'], 'apple_watch': ['screen_lock', 'updates'], 'wear_os': ['screen_lock', 'updates'], 'other_watch': ['screen_lock', 'updates'], 'airpods': ['firmware']}
 DEFINITIONS = {
     'defender': ('Antivirus protection', 'Open Windows Security > Virus & threat protection. Turn on antivirus and real-time protection, then update security definitions. If your organization uses another antivirus, make sure Windows Security recognizes it.'),
     'firewall': ('Windows firewall', 'Open Windows Security > Firewall & network protection. Select each network profile reported as Off and turn on Microsoft Defender Firewall.'),
@@ -28,7 +28,7 @@ def starter_rules():
     return {'label': 'Starter defaults — company review required', 'platforms': {
         'windows': {'defender': {**rule('defender', True), 'max_signature_age_days': 7}, 'updates': rule('updates', True), 'firewall': rule('firewall', True), 'bitlocker': rule('bitlocker', True), 'screen_lock': rule('screen_lock', True)},
         'macos': {'filevault': rule('filevault', True), 'mac_firewall': rule('mac_firewall', True)},
-        'android': {'screen_lock': {**rule(), 'accepted_sources': ['automatic', 'confirmation', 'screenshot']}, 'updates': rule()},
+        'android': {'screen_lock': {**rule('screen_lock', True)}, 'os_version': rule('os_version', True), 'security_patch': rule('security_patch', True)},
         'ios': {'screen_lock': rule(), 'updates': rule()},
         'apple_watch': {'screen_lock': rule(), 'updates': rule()},
         'wear_os': {'screen_lock': rule(), 'updates': rule()},

@@ -16,9 +16,7 @@ const items=[
     ['Secure screen lock','Uses Android KeyguardManager.isDeviceSecure(). It reports whether the system has a secure lock configured.','Automatic in the companion app. It never reads or submits the PIN, password, pattern, or biometrics.'],
     ['Android version','Reads the Android release value exposed by the public Android API.','Automatic informational value.'],
     ['Reported security patch date','Reads the patch date reported by Android.','Automatic informational value only. A date by itself does not prove the phone is fully updated.'],
-    ['Software update status','The app does not inspect all vendor update screens.','Guided check in Android Settings; the app does not claim that all updates are installed.'],
-    ['Device encryption','Android encryption is managed by the operating system, but a general app cannot reliably inspect the full-device state across current Android versions and manufacturers.','Guided check in Android Settings; unsupported states remain unverified.'],
-  ],limitations:'Automatic results are limited to the secure screen-lock state, Android version, and OS-reported security patch date. Update availability and device encryption need a guided review. No device-owner privileges, accessibility access, broad file access, contacts, messages, location, or background monitoring.'},
+  ],limitations:'Automatic results are limited to the secure screen-lock state, Android version, and OS-reported security patch date. No device-owner privileges, accessibility access, broad file access, contacts, messages, location, or background monitoring.'},
   {id:'ios',name:'iPhone or iPad',icon:Apple,mode:'React Native app - runs when opened',intro:'The shared Android/iOS companion submits only information exposed to an ordinary app.',checks:[
     ['iOS/iPadOS version','Reads UIDevice.current.systemVersion through the public UIKit API.','Automatic informational value only.'],
     ['Passcode, Find My, other apps, management status','The companion does not claim to read these settings.','Guided check on the website. Deeper checks may need separately configured device management.'],

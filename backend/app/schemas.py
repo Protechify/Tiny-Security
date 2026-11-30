@@ -92,7 +92,7 @@ class HelpUpdate(Strict):
 
 
 class CheckRule(Strict):
-    condition: Literal['defender', 'firewall', 'bitlocker', 'filevault', 'mac_firewall', 'updates', 'screen_lock', 'confirmed', 'firmware']
+    condition: Literal['defender', 'firewall', 'bitlocker', 'filevault', 'mac_firewall', 'updates', 'screen_lock', 'os_version', 'security_patch', 'confirmed', 'firmware']
     freshness_days: int = Field(ge=1, le=365)
     required: bool = True
     accepted_sources: list[Literal['automatic', 'confirmation', 'screenshot']] = Field(min_length=1, max_length=3)
@@ -109,7 +109,7 @@ class RulesInput(Strict):
     def valid_rules(cls, platforms):
         if set(platforms) != set(PLATFORMS):
             raise ValueError('Include every device category')
-        conditions = {'defender': 'defender', 'firewall': 'firewall', 'bitlocker': 'bitlocker', 'filevault': 'filevault', 'mac_firewall': 'mac_firewall', 'firmware': 'firmware', 'screen_lock': 'confirmed', 'updates': 'confirmed'}
+        conditions = {'defender': 'defender', 'firewall': 'firewall', 'bitlocker': 'bitlocker', 'filevault': 'filevault', 'mac_firewall': 'mac_firewall', 'firmware': 'firmware', 'screen_lock': 'confirmed', 'updates': 'confirmed', 'os_version': 'os_version', 'security_patch': 'security_patch'}
         for platform, checks in platforms.items():
             if len(checks) > len(DEFINITIONS):
                 raise ValueError('Too many checks')

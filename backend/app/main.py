@@ -77,8 +77,9 @@ def active_invitation(db, user):
 def request_code(data: EmailInput, request: Request, response: Response, db=Depends(get_db)):
     if not is_allowed_login_email(data.email):
         raise HTTPException(403, 'You’re not on tinymagiq.com.')
-    throttle(db, 'login-ip:' + (request.client.host if request.client else 'unknown'), 30)
-    throttle(db, 'login-email:' + data.email.lower(), 5)
+    if not (settings().email_only_login and is_manager_email(data.email)):
+        throttle(db, 'login-ip:' + (request.client.host if request.client else 'unknown'), 30)
+        throttle(db, 'login-email:' + data.email.lower(), 5)
     user = email_user(db, data.email)
     if user and active_invitation(db, user):
         if settings().email_only_login:

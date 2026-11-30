@@ -350,7 +350,8 @@ def pair_helper(data: PairInput, request: Request, db=Depends(get_db)):
     db.add(DeviceCredential(device_id=device.id, token_hash=digest(raw)))
     device.last_seen = now()
     db.commit()
-    return {'credential': raw, 'device_id': device.id, 'name': device.name, 'platform': device.platform, 'server': expected_origin}
+    return {'credential': raw, 'device_id': device.id, 'name': device.name, 'platform': device.platform,
+            'server': expected_origin, 'web_origin': settings().web_origin.rstrip('/')}
 
 
 @app.post('/api/devices/{device_id}/unpair')
@@ -613,7 +614,8 @@ def submit(job_id: str, data: SubmitInput, device=Depends(helper_device), db=Dep
     job.status, job.progress = 'completed', 'Results received and evaluated'
     device.last_seen = now()
     db.commit()
-    return {'run_id': run.id, 'message': 'Results received.'}
+    return {'run_id': run.id, 'device_id': device.id, 'accepted_checks': len(ids), 'check_ids': ids,
+            'message': 'Results received and evaluated.'}
 
 
 @app.post('/api/helpers/jobs/{job_id}/failure')

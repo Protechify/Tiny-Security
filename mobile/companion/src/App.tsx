@@ -5,10 +5,10 @@ import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import DeviceSecurity from '../modules/device-security';
 
-const VERSION = '1.0.2';
+const VERSION = '1.0.3';
 const STORAGE_KEY = 'tinymagiq-helper-credential';
 type OS = 'android' | 'ios';
-type Pairing = { origin: string; credential: string; deviceName: string; platform: OS };
+type Pairing = { origin: string; webOrigin: string; credential: string; deviceName: string; platform: OS };
 type CheckId = 'screen_lock' | 'os_version' | 'security_patch';
 type CheckResult = { check_id: CheckId; observed: Record<string, unknown>; error_code: string };
 const ids: CheckId[] = Platform.OS === 'ios' ? ['os_version'] : ['screen_lock', 'os_version', 'security_patch'];
@@ -57,9 +57,15 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    SecureStore.getItemAsync(STORAGE_KEY).then(saved => {
+    SecureStore.getItemAsync(STORAGE_KEY).then(async saved => {
       if (!saved || !active) return;
-      try { const value = JSON.parse(saved) as Pairing; setPairing(value); setMessage(DeviceSecurity ? 'Paired with ' + value.deviceName + '.' : nativeModuleHelp); }
+      try {
+        const value = JSON.parse(saved) as Pairing;
+        const migrated = { ...value, webOrigin: value.webOrigin || 'https://tinymagiq-web.onrender.com' };
+        setPairing(migrated);
+        if (!value.webOrigin) await SecureStore.setItemAsync(STORAGE_KEY, JSON.stringify(migrated));
+        setMessage(DeviceSecurity ? 'Paired with ' + migrated.deviceName + '.' : nativeModuleHelp);
+      }
       catch { void SecureStore.deleteItemAsync(STORAGE_KEY); }
     }).catch(() => setMessage('Secure credential storage is unavailable on this device.'));
     return () => { active = false; };
@@ -73,7 +79,7 @@ export default function App() {
       if (!/^[A-Z0-9]{6}$/.test(code)) throw new Error('Enter the six-character code shown on the device page.');
       const platform: OS = Platform.OS === 'ios' ? 'ios' : 'android';
       const response = await api(origin, '/helpers/pair', undefined, 'POST', { code, platform });
-      const value: Pairing = { origin: response.server || origin, credential: response.credential, deviceName: response.name, platform };
+      const value: Pairing = { origin: response.server || origin, webOrigin: response.web_origin || 'https://tinymagiq-web.onrender.com', credential: response.credential, deviceName: response.name, platform };
       try { await SecureStore.setItemAsync(STORAGE_KEY, JSON.stringify(value)); }
       catch (error) { await api(origin, '/helpers/unpair', response.credential, 'POST', {}); throw error; }
       setPairing(value); setCode(''); setMessage('Paired. Checks run only when you start them.');
@@ -111,8 +117,8 @@ export default function App() {
         else value = { check_id: id, observed: { patch_date: native.securityPatch || '' }, error_code: native.securityPatch ? '' : 'unavailable' };
         collected.push(value); setSteps(current => ({ ...current, [id]: value.error_code ? 'Could not check' : 'Collected' }));
       }
-      await api(pairing.origin, '/helpers/jobs/' + job.id + '/results', pairing.credential, 'POST', { collected_at: new Date().toISOString(), helper_version: VERSION, results: collected });
-      setResults(collected); setMessage('Check submitted. Review the result and history in your workspace.');
+      const receipt = await api(pairing.origin, '/helpers/jobs/' + job.id + '/results', pairing.credential, 'POST', { collected_at: new Date().toISOString(), helper_version: VERSION, results: collected });
+      setResults(collected); setMessage(`Website accepted ${receipt?.accepted_checks || collected.length} checks. Review the result and history in your workspace.`);
     } catch (error) {
       if ((error as Error & { status?: number }).status === 401) { await SecureStore.deleteItemAsync(STORAGE_KEY); setPairing(null); }
       setMessage(error instanceof Error ? error.message : 'The check could not be completed. Try again from the device page.');
@@ -140,7 +146,7 @@ export default function App() {
             <View style={styles.card}>
               {pairing ? <>
                 <View style={styles.connection}><View style={styles.dot} /><Text style={styles.connectionText}>Paired and ready</Text></View>
-                <Text style={styles.sectionTitle}>Five Android security steps</Text>
+                <Text style={styles.sectionTitle}>Three Android security checks</Text>
                 <View style={styles.list}>{androidChecks.map((item, index) => {
                   const result = results.find(value => value.check_id === item.id);
                   const isGuided = item.id === 'update_status' || item.id === 'encryption';
@@ -150,7 +156,7 @@ export default function App() {
                 {Object.keys(steps).length > 0 && <View><Text style={styles.sectionTitle}>Check progress</Text>{ids.map(id => <View style={styles.progressRow} key={id}><Text style={styles.listText}>{titles[id]}</Text><Text style={[styles.progressText, steps[id] === 'Could not check' && styles.errorText]}>{steps[id]}</Text></View>)}</View>}
                 {results.length > 0 && <View style={styles.resultCard}><Text style={styles.sectionTitle}>Device-reported results</Text>{results.map(result => <View style={styles.resultRow} key={result.check_id}><Text style={styles.resultLabel}>{titles[result.check_id]}</Text><Text style={[styles.resultValue, result.error_code && styles.errorText]}>{shown(result)}</Text></View>)}<Text style={styles.footnote}>The workspace applies your organization’s requirements to these results.</Text></View>}
                 <Button title="Check this device" onPress={checkDevice} disabled={busy} loading={busy} />
-                <Button title="Open workspace" onPress={() => pairing && void Linking.openURL(pairing.origin)} disabled={busy} secondary />
+                <Button title="Open workspace" onPress={() => pairing && void Linking.openURL(pairing.webOrigin)} disabled={busy} secondary />
                 <Button title="Unpair this device" onPress={unpair} disabled={busy} secondary />
               </> : <>
                 <Text style={styles.sectionTitle}>Connect to your workspace</Text>

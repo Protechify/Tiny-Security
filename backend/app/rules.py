@@ -28,7 +28,7 @@ def starter_rules():
     return {'label': 'Starter defaults — company review required', 'platforms': {
         'windows': {'defender': {**rule('defender', True), 'max_signature_age_days': 7}, 'updates': rule('updates', True), 'firewall': rule('firewall', True), 'bitlocker': rule('bitlocker', True), 'screen_lock': rule('screen_lock', True)},
         'macos': {'filevault': rule('filevault', True), 'mac_firewall': rule('mac_firewall', True)},
-        'android': {'screen_lock': {**rule('screen_lock', True)}, 'os_version': rule('os_version', True), 'security_patch': rule('security_patch', True)},
+        'android': {'screen_lock': {**rule('confirmed', True)}, 'os_version': rule('os_version', True), 'security_patch': rule('security_patch', True)},
         'ios': {'screen_lock': rule(), 'updates': rule()},
         'apple_watch': {'screen_lock': rule(), 'updates': rule()},
         'wear_os': {'screen_lock': rule(), 'updates': rule()},
@@ -52,7 +52,11 @@ def current_rules(db, org_id):
     # overwrite a manager's later custom Android rule configuration.
     platforms = current.data.get('platforms', {})
     android = platforms.get('android', {})
-    if 'updates' in android and 'os_version' not in android and 'security_patch' not in android:
+    android_needs_upgrade = (
+        ('updates' in android and 'os_version' not in android and 'security_patch' not in android)
+        or android.get('screen_lock', {}).get('condition') != 'confirmed'
+    )
+    if android_needs_upgrade:
         upgraded = {**current.data, 'platforms': {**platforms, 'android': starter_rules()['platforms']['android']}}
         migrated = RuleVersion(org_id=org_id, version=current.version + 1, data=upgraded)
         db.add(migrated)

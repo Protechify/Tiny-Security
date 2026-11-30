@@ -185,7 +185,7 @@ def validate_observed(check_id, observed):
         'firewall': {'profiles'}, 'bitlocker': {'volume_status', 'protection_status', 'encryption_percentage'},
         'filevault': {'enabled'}, 'mac_firewall': {'enabled'}, 'os_version': {'version'}, 'security_patch': {'patch_date'},
         'updates': {'status', 'last_checked_at', 'pending_count'},
-        'screen_lock': {'screen_saver_active', 'require_logon_on_resume', 'timeout_seconds', 'screen_saver_file', 'signin_after_sleep'},
+        'screen_lock': {'confirmed', 'screen_saver_active', 'require_logon_on_resume', 'timeout_seconds', 'screen_saver_file', 'signin_after_sleep'},
     }
     if check_id not in fields or set(observed) - fields[check_id] - {'checked_at', 'remediation'}:
         raise HTTPException(422, 'Unexpected collected fields.')

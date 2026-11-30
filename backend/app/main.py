@@ -427,8 +427,8 @@ def create_remediation_job(db, device, check_ids, job_type, job_data=None):
 @app.post('/api/devices/{device_id}/jobs')
 def start_job(device_id: str, data: CheckJobInput | None = Body(default=None), user=Depends(current_user), db=Depends(get_db)):
     device = device_for(db, user, device_id)
-    if device.platform != 'windows':
-        raise HTTPException(409, 'Manager-initiated selected checks are currently available for Windows only.')
+    if device.platform not in AUTO_CHECKS:
+        raise HTTPException(409, 'Manager-initiated checks are not available for this device platform yet.')
     job = create_job(db, device, data.check_ids if data and data.check_ids else None)
     return {'id': job.id, 'status': job.status, 'message': 'Check requested.' if device.last_seen and device.last_seen > now() - timedelta(seconds=45) else 'Open the helper on this device to continue.'}
 

@@ -10,11 +10,12 @@ const AUTOMATIC = ['windows','macos','android','ios'];
 const FIXABLE_CHECKS = ['defender','firewall','bitlocker','screen_lock'];
 const SOURCES = {automatic:'Automatic helper collection',confirmation:'Employee confirmation',screenshot:'Uploaded screenshot'};
 let csrf = '';
+const API_ORIGIN = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 async function api(path, options={}) {
   const headers = {...options.headers};
   if (options.body && !(options.body instanceof FormData)) headers['Content-Type']='application/json';
   if (options.method && options.method !== 'GET') headers['X-CSRF-Token']=csrf;
-  const res = await fetch('/api'+path,{credentials:'include',...options,headers});
+  const res = await fetch(`${API_ORIGIN}/api${path}`,{credentials:'include',...options,headers});
   if (!res.ok) {
     const data = await res.json().catch(()=>({detail:'The service is unavailable. Please try again.'}));
     const staleDeleteApi=res.status===405&&options.method==='DELETE';

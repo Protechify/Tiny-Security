@@ -143,7 +143,8 @@ def verify(data: VerifyInput, request: Request, response: Response, db=Depends(g
     audit(db, user, 'signed_in', user.id)
     db.commit()
     response.set_cookie('security_session', raw, httponly=True, secure=settings().secure_cookies,
-                        samesite='strict', max_age=settings().session_hours * 3600, path='/')
+                        samesite='none' if settings().secure_cookies else 'strict',
+                        max_age=settings().session_hours * 3600, path='/')
     return {'user': {'id': user.id, 'email': user.email, 'name': user.name, 'role': user.role}, 'csrf': session.csrf}
 
 

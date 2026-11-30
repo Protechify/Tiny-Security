@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     secret_key: str = ''
     environment: str = 'development'
     web_origin: str = 'http://localhost:5173'
+    manager_email: str = 'mohamed.ibrahim24817@gmail.com'
     smtp_host: str = ''
     smtp_port: int = 1025
     smtp_username: str = ''

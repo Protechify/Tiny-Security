@@ -23,10 +23,24 @@ def main():
     with SessionLocal() as db:
         if args.command == 'create-manager':
             email = validate_email(args.email, check_deliverability=False).normalized.lower()
-            if email != 'admin@tinymagiq.com':
-                raise SystemExit('The only manager account is admin@tinymagiq.com.')
-            if db.scalar(select(User).where(User.email == email)):
-                raise SystemExit('That email already has an account. No role was changed.')
+            if email != settings().manager_email.lower().strip():
+                raise SystemExit(f'The configured manager account is {settings().manager_email}.')
+            existing = db.scalar(select(User).where(User.email == email))
+            if existing:
+                if existing.role != 'manager':
+                    existing.role = 'manager'
+                    existing.name = args.name
+                    db.commit()
+                    print('Existing account promoted to manager.')
+                    return
+                raise SystemExit('That email already has a manager account.')
+            old_manager = db.scalar(select(User).where(User.role == 'manager'))
+            if old_manager:
+                old_manager.email = email
+                old_manager.name = args.name
+                db.commit()
+                print('Existing manager account updated to the configured email.')
+                return
             organization = db.scalar(select(Organization).where(Organization.name == args.organization))
             if not organization:
                 organization = Organization(name=args.organization)

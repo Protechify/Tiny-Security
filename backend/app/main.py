@@ -57,6 +57,15 @@ def email_user(db, email):
     return db.scalar(select(User).where(User.email == email.lower().strip()))
 
 
+def is_manager_email(email):
+    return str(email).lower().strip() == settings().manager_email.lower().strip()
+
+
+def is_allowed_login_email(email):
+    normalized = str(email).lower().strip()
+    return is_manager_email(normalized) or normalized.endswith('@tinymagiq.com')
+
+
 def active_invitation(db, user):
     if user.role == 'manager':
         return True
@@ -66,7 +75,7 @@ def active_invitation(db, user):
 
 @app.post('/api/auth/request-code')
 def request_code(data: EmailInput, request: Request, db=Depends(get_db)):
-    if not str(data.email).lower().endswith('@tinymagiq.com'):
+    if not is_allowed_login_email(data.email):
         raise HTTPException(403, 'You’re not on tinymagiq.com.')
     throttle(db, 'login-ip:' + (request.client.host if request.client else 'unknown'), 30)
     throttle(db, 'login-email:' + data.email.lower(), 5)
@@ -103,13 +112,13 @@ def dev_session(data: EmailInput, request: Request, response: Response, db=Depen
     if not remote.is_loopback:
         raise HTTPException(403, 'Local development access is only available on this computer.')
     user = email_user(db, str(data.email))
-    if not str(data.email).lower().endswith('@tinymagiq.com'):
+    if not is_allowed_login_email(data.email):
         raise HTTPException(403, 'You’re not on tinymagiq.com.')
     if not user:
         raise HTTPException(404, 'No account uses this email. Ask the manager to create the account first.')
-    if user.role == 'manager' and user.email != 'admin@tinymagiq.com':
-        raise HTTPException(403, 'Manager access is reserved for admin@tinymagiq.com.')
-    if user.email == 'admin@tinymagiq.com' and user.role != 'manager':
+    if user.role == 'manager' and not is_manager_email(user.email):
+        raise HTTPException(403, 'Manager access is reserved for the configured manager account.')
+    if is_manager_email(user.email) and user.role != 'manager':
         raise HTTPException(403, 'This account is reserved for the manager.')
     raw = token()
     session = Session(user_id=user.id, token_hash=digest(raw), csrf=token(), expires_at=now() + timedelta(hours=settings().session_hours))
@@ -122,7 +131,7 @@ def dev_session(data: EmailInput, request: Request, response: Response, db=Depen
 
 @app.post('/api/auth/verify')
 def verify(data: VerifyInput, request: Request, response: Response, db=Depends(get_db)):
-    if not str(data.email).lower().endswith('@tinymagiq.com'):
+    if not is_allowed_login_email(data.email):
         raise HTTPException(403, 'You’re not on tinymagiq.com.')
     throttle(db, 'verify-ip:' + (request.client.host if request.client else 'unknown'), 30)
     user = email_user(db, data.email)

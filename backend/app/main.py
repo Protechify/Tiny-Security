@@ -268,9 +268,11 @@ def download_helper(platform: str, user=Depends(current_user)):
     if platform == 'windows':
         if settings().windows_helper_url:
             return RedirectResponse(settings().windows_helper_url, status_code=307)
-        executable = Path(settings().windows_helper_exe)
+        repo_root = Path(__file__).resolve().parents[2]
+        preferred = repo_root / 'desktop/releases/Orginal_Version.exe'
+        executable = preferred if preferred.is_file() and preferred.stat().st_size > 1_000_000 else Path(settings().windows_helper_exe)
         if not executable.is_absolute():
-            executable = Path(__file__).resolve().parents[2] / executable
+            executable = repo_root / executable
         if not executable.is_file():
             raise HTTPException(503, 'The Windows helper executable has not been built for this server yet.')
         return FileResponse(executable, media_type='application/vnd.microsoft.portable-executable', filename='TinyMagiqSecurityCheck-Setup.exe')

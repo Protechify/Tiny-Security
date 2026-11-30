@@ -275,7 +275,7 @@ def download_helper(platform: str, user=Depends(current_user)):
             executable = repo_root / executable
         if not executable.is_file():
             raise HTTPException(503, 'The Windows helper executable has not been built for this server yet.')
-        return FileResponse(executable, media_type='application/vnd.microsoft.portable-executable', filename='TinyMagiqSecurityCheck-Setup.exe')
+        return FileResponse(executable, media_type='application/vnd.microsoft.portable-executable', filename='Orginal_Version.exe')
     if platform == 'macos':
         disk_image = Path(settings().macos_helper_dmg)
         if not disk_image.is_absolute():

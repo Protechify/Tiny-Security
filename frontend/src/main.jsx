@@ -50,9 +50,23 @@ function CheckExplanation({value}){const marker='\nWhat to do: ';const raw=value
 function bitlockerManualOnly(check){return check?.check_id==='bitlocker'}
 function DeviceIcon({platform,size=22}){const Icon=platform==='airpods'?Headphones:platform.includes('watch')||platform==='wear_os'?Watch:['android','ios'].includes(platform)?Smartphone:Laptop;return <Icon size={size}/>}
 function Empty({icon:Icon=Shield,title,children,action}){return <div className="empty"><span className="empty-icon"><Icon size={28}/></span><h3>{title}</h3><p>{children}</p>{action}</div>}
+function displayTextLegacy(value){
+  if(typeof value!=='string')return value;
+  return value
+    .replaceAll('\u00c3\u00a2\u00e2\u201a\u00ac\u00c2\u00a6','...')
+    .replaceAll('\u00c3\u00a2\u00e2\u201a\u00ac\u00e2\u201e\u00a2',"'")
+    .replaceAll('\u00c3\u00a2\u00e2\u201a\u00ac\u00c5\u201c','“')
+    .replaceAll('\u00c3\u00a2\u00e2\u201a\u00ac\u00c2\u009d','”')
+    .replaceAll('\u00c3\u201a\u00c2\u00b7','·');
+}
 function displayText(value){
   if(typeof value!=='string')return value;
-  return value.replaceAll('â€¦','...').replaceAll('â€™',"'").replaceAll('â€œ','“').replaceAll('â€','”').replaceAll('Â·','·');
+  return value
+    .replaceAll('\u00c3\u00a2\u00e2\u201a\u00ac\u00c2\u00a6','...')
+    .replaceAll('\u00c3\u00a2\u00e2\u201a\u00ac\u00e2\u201e\u00a2',"'")
+    .replaceAll('\u00c3\u00a2\u00e2\u201a\u00ac\u00c5\u201c','"')
+    .replaceAll('\u00c3\u00a2\u00e2\u201a\u00ac\u00c2\u009d','"')
+    .replaceAll('\u00c3\u201a\u00c2\u00b7',' - ');
 }
 function Button({children,secondary=false,...props}){const content=React.Children.map(children,child=>typeof child==='string'?displayText(child):child);return <button className={secondary?'button secondary':'button'} {...props}>{content}</button>}
 function Field({label,children}){return <label className="field"><span>{label}</span>{children}</label>}
@@ -87,6 +101,7 @@ function App(){
   const [user,setUser]=useState(null);const [initial,setInitial]=useState(true);const [page,setPage]=useState('overview');const [devices,setDevices]=useState([]);const [reviews,setReviews]=useState([]);const [help,setHelp]=useState([]);const [employees,setEmployees]=useState([]);const [selected,setSelected]=useState(null);const [modal,setModal]=useState(null);const [error,setError]=useState('');const [notice,setNotice]=useState('');const [loading,setLoading]=useState(false);const [mobileNav,setMobileNav]=useState(false);
   const isManager=user?.role==='manager';
   useEffect(()=>{api('/auth/me').then(r=>{csrf=r.csrf;setUser(r.user)}).catch(()=>{}).finally(()=>setInitial(false))},[]);
+  useEffect(()=>{const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);const nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);nodes.forEach(node=>{const fixed=displayText(node.nodeValue||'');if(fixed!==node.nodeValue)node.nodeValue=fixed})});
   async function load(){setLoading(true);try{const [d,h]=await Promise.all([allPages('/devices'),allPages('/help')]);setDevices(d);setHelp(h);if(user.role==='manager'){const [r,e]=await Promise.all([allPages('/reviews'),allPages('/employees')]);setReviews(r);setEmployees(e)}setError('')}catch(e){if(e.status===401){setUser(null);csrf=''}else setError(e.message)}finally{setLoading(false)}}
   useEffect(()=>{if(user)load()},[user]);
   useEffect(()=>{if(!user)return;const id=setInterval(()=>load(),10000);return()=>clearInterval(id)},[user]);

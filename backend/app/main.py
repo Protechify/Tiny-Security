@@ -110,7 +110,7 @@ def request_code(data: EmailInput, request: Request, response: Response, db=Depe
 
 @app.get('/api/auth/dev-mode')
 def dev_mode():
-    return {'enabled': settings().environment == 'development'}
+    return {'enabled': settings().environment == 'development', 'email_only': settings().email_only_login}
 
 
 @app.post('/api/auth/dev-session')

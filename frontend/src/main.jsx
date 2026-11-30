@@ -50,7 +50,11 @@ function CheckExplanation({value}){const marker='\nWhat to do: ';const raw=value
 function bitlockerManualOnly(check){return check?.check_id==='bitlocker'}
 function DeviceIcon({platform,size=22}){const Icon=platform==='airpods'?Headphones:platform.includes('watch')||platform==='wear_os'?Watch:['android','ios'].includes(platform)?Smartphone:Laptop;return <Icon size={size}/>}
 function Empty({icon:Icon=Shield,title,children,action}){return <div className="empty"><span className="empty-icon"><Icon size={28}/></span><h3>{title}</h3><p>{children}</p>{action}</div>}
-function Button({children,secondary=false,...props}){return <button className={secondary?'button secondary':'button'} {...props}>{children}</button>}
+function displayText(value){
+  if(typeof value!=='string')return value;
+  return value.replaceAll('â€¦','...').replaceAll('â€™',"'").replaceAll('â€œ','“').replaceAll('â€','”').replaceAll('Â·','·');
+}
+function Button({children,secondary=false,...props}){const content=React.Children.map(children,child=>typeof child==='string'?displayText(child):child);return <button className={secondary?'button secondary':'button'} {...props}>{content}</button>}
 function Field({label,children}){return <label className="field"><span>{label}</span>{children}</label>}
 function Modal({title,onClose,children}){useEffect(()=>{const onKey=e=>{if(e.key==='Escape')onClose()};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[onClose]);return <div className="modal-backdrop" onClick={e=>{if(e.target===e.currentTarget)onClose()}}><section className="modal" role="dialog" aria-modal="true" aria-label={title}><header><h2>{title}</h2><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={20}/></button></header>{children}</section></div>}
 function Brand(){return <div className="brand"><span className="brand-mark"><ShieldCheck size={25}/></span><div>TinyMagiq<small>SECURITY CHECK</small></div></div>}

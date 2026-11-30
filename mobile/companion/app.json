@@ -3,7 +3,7 @@
     "name": "TinyMagiq Security Check",
     "slug": "tinymagiq-security-check",
     "scheme": "tinymagiq-security-check",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "orientation": "default",
     "userInterfaceStyle": "light",
     "ios": {
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.tinymagiq.securitycheck",
-      "versionCode": 4,
+      "versionCode": 5,
       "permissions": [
         "INTERNET"
       ]

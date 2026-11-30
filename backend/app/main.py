@@ -299,7 +299,8 @@ def download_helper(platform: str, user=Depends(current_user)):
         apk = next((candidate for candidate in candidates if candidate.is_file() and candidate.stat().st_size > 1_000_000), candidates[0])
         if not apk.is_file():
             raise HTTPException(503, 'The Android test APK has not been built for this server yet.')
-        return FileResponse(apk, media_type='application/vnd.android.package-archive', filename='TinyMagiqSecurityCheck-android-preview.apk')
+        return FileResponse(apk, media_type='application/vnd.android.package-archive', filename='TinyMagiqSecurityCheck-android-preview.apk',
+                            headers={'Cache-Control': 'no-store, no-cache, must-revalidate'})
     if platform == 'ios':
         ipa = Path(settings().ios_helper_ipa)
         if not ipa.is_absolute():

@@ -5,7 +5,8 @@ import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import DeviceSecurity from '../modules/device-security';
 
-const VERSION = '1.0.3';
+const VERSION = '1.0.4';
+const DEFAULT_WEB_ORIGIN = 'https://tinymagiq-web.onrender.com';
 const STORAGE_KEY = 'tinymagiq-helper-credential';
 type OS = 'android' | 'ios';
 type Pairing = { origin: string; webOrigin: string; credential: string; deviceName: string; platform: OS };
@@ -26,6 +27,13 @@ function secureOrigin(input: string) {
   try { url = new URL(input.trim()); } catch { throw new Error('Enter the complete HTTPS website address.'); }
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || !['', '/'].includes(url.pathname)) throw new Error('Use the secure HTTPS website address without a path or sign-in details.');
   return url.origin;
+}
+function workspaceOrigin(input?: string) {
+  try {
+    const url = new URL((input || '').trim());
+    if (url.protocol === 'https:' && !['localhost', '127.0.0.1'].includes(url.hostname)) return url.origin;
+  } catch { /* Use the hosted workspace fallback below. */ }
+  return DEFAULT_WEB_ORIGIN;
 }
 async function api(origin: string, route: string, credential?: string, method = 'GET', body?: unknown) {
   const response = await fetch(origin + '/api' + route, { method, headers: { ...(credential ? { Authorization: 'Bearer ' + credential } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'error' });
@@ -61,7 +69,7 @@ export default function App() {
       if (!saved || !active) return;
       try {
         const value = JSON.parse(saved) as Pairing;
-        const migrated = { ...value, webOrigin: value.webOrigin || 'https://tinymagiq-web.onrender.com' };
+        const migrated = { ...value, webOrigin: workspaceOrigin(value.webOrigin) };
         setPairing(migrated);
         if (!value.webOrigin) await SecureStore.setItemAsync(STORAGE_KEY, JSON.stringify(migrated));
         setMessage(DeviceSecurity ? 'Paired with ' + migrated.deviceName + '.' : nativeModuleHelp);
@@ -79,7 +87,7 @@ export default function App() {
       if (!/^[A-Z0-9]{6}$/.test(code)) throw new Error('Enter the six-character code shown on the device page.');
       const platform: OS = Platform.OS === 'ios' ? 'ios' : 'android';
       const response = await api(origin, '/helpers/pair', undefined, 'POST', { code, platform });
-      const value: Pairing = { origin: response.server || origin, webOrigin: response.web_origin || 'https://tinymagiq-web.onrender.com', credential: response.credential, deviceName: response.name, platform };
+      const value: Pairing = { origin: response.server || origin, webOrigin: workspaceOrigin(response.web_origin), credential: response.credential, deviceName: response.name, platform };
       try { await SecureStore.setItemAsync(STORAGE_KEY, JSON.stringify(value)); }
       catch (error) { await api(origin, '/helpers/unpair', response.credential, 'POST', {}); throw error; }
       setPairing(value); setCode(''); setMessage('Paired. Checks run only when you start them.');

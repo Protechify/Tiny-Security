@@ -3,7 +3,8 @@ const { execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const HELPER_BUILD = 'win-5checks-1.3.0-async';
+const HELPER_BUILD = 'win-5checks-1.4.0-hosted-api';
+const HOSTED_API_ORIGIN = 'https://tinymagiq-api.onrender.com';
 const CHECKS = process.platform === 'win32' ? ['defender', 'updates', 'firewall', 'bitlocker', 'screen_lock'] : ['os_version', 'filevault', 'mac_firewall'];
 const FIXABLE = new Set(['defender', 'firewall', 'bitlocker', 'screen_lock']);
 const TITLES = { defender: 'Antivirus protection', updates: 'Windows Update status', firewall: 'Windows firewall', bitlocker: 'Drive encryption', screen_lock: 'Screen lock', os_version: 'macOS version', filevault: 'FileVault', mac_firewall: 'macOS firewall' };
@@ -27,7 +28,9 @@ function trustedOrigin(value) {
 function decodePairingCode(value) {
   const code = String(value || '').trim().toUpperCase();
   if (!/^[A-Z0-9]{6}$/.test(code)) throw new Error('Enter the current six-character pairing code from the device page.');
-  const configured = process.env.TINYMAGIQ_SERVER_ORIGIN || 'https://tinymagiq-api.onrender.com';
+  // Packaged installers always use the deployed API. The environment override
+  // is intentionally available only for local, unpackaged development builds.
+  const configured = app.isPackaged ? HOSTED_API_ORIGIN : (process.env.TINYMAGIQ_SERVER_ORIGIN || HOSTED_API_ORIGIN);
   return { server: trustedOrigin(configured), code };
 }
 async function request(origin, endpoint, credential, body) {
@@ -66,7 +69,14 @@ function saveCredential(value) {
 function loadCredential() {
   try {
     if (!safeStorage.isEncryptionAvailable()) return null;
-    return JSON.parse(safeStorage.decryptString(fs.readFileSync(credentialPath())));
+    const value = JSON.parse(safeStorage.decryptString(fs.readFileSync(credentialPath())));
+    // A previous build could have saved a localhost server. Never reuse that
+    // credential in the hosted installer; force a fresh pairing instead.
+    if (app.isPackaged && value?.server !== HOSTED_API_ORIGIN) {
+      try { fs.unlinkSync(credentialPath()); } catch {}
+      return null;
+    }
+    return value;
   } catch { return null; }
 }
 

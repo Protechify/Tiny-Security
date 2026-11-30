@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "TinyMagiq Security Check",
+    "slug": "tinymagiq-security-check",
+    "scheme": "tinymagiq-security-check",
+    "version": "1.0.1",
+    "orientation": "default",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.tinymagiq.securitycheck",
+      "buildNumber": "1",
+      "deploymentTarget": "16.4"
+    },
+    "android": {
+      "package": "com.tinymagiq.securitycheck",
+      "versionCode": 2,
+      "permissions": [
+        "INTERNET"
+      ]
+    },
+    "autolinking": {
+      "nativeModulesDir": "./modules"
+    },
+    "plugins": [
+      "expo-secure-store"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "3288aba4-8ef0-46df-ace7-d8f1e73d5bc4"
+      }
+    }
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["DeviceSecurityModule"] },
+  "android": { "modules": ["com.tinymagiq.devicesecurity.DeviceSecurityModule"] }
+}

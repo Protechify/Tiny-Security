@@ -1,0 +1,26 @@
+{
+  "name": "tinymagiq-security-companion",
+  "version": "1.0.1",
+  "private": true,
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start",
+    "build:android": "eas build --platform android --profile preview",
+    "build:ios": "eas build --platform ios --profile preview",
+    "build:development:android": "eas build --platform android --profile development"
+  },
+  "dependencies": {
+    "expo": "~58.0.0",
+    "expo-dev-client": "~58.0.20",
+    "expo-modules-core": "~58.1.0",
+    "expo-secure-store": "~58.0.3",
+    "expo-status-bar": "~58.0.5",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-safe-area-context": "~5.11.1"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3"
+  }
+}

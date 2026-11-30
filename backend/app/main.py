@@ -199,6 +199,10 @@ def invite(data: InviteInput, user=Depends(manager), db=Depends(get_db)):
     db.add(employee)
     db.flush()
     db.add(Invitation(user_id=employee.id, expires_at=now() + timedelta(days=7)))
+    if settings().email_only_login:
+        audit(db, user, 'employee_invited', employee.id)
+        db.commit()
+        return {'message': 'Employee added. Email-only login is enabled; no invitation email was sent.'}
     try:
         send_mail(employee.email, 'You are invited to TinyMagiq Security Check', f'Your manager invited you to Security Check. Sign in at {settings().web_origin} using this email and the code sent to you. Your invitation expires in 7 days.')
     except (OSError, smtplib.SMTPException):

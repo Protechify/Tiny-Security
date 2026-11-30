@@ -13,7 +13,7 @@ type CheckId = 'screen_lock' | 'os_version' | 'security_patch';
 type CheckResult = { check_id: CheckId; observed: Record<string, unknown>; error_code: string };
 const ids: CheckId[] = Platform.OS === 'ios' ? ['os_version'] : ['screen_lock', 'os_version', 'security_patch'];
 const titles: Record<CheckId, string> = { screen_lock: 'Secure screen lock', os_version: 'Operating system version', security_patch: 'Reported security patch' };
-const API_ORIGIN = (process.env.EXPO_PUBLIC_API_ORIGIN || 'https://tinymagiq-web.onrender.com').replace(/\/$/, '');
+const API_ORIGIN = (process.env.EXPO_PUBLIC_API_ORIGIN || 'https://tinymagiq-api.onrender.com').replace(/\/$/, '');
 const nativeModuleHelp = 'Device checks are not available in this app build. Install the TinyMagiq preview APK; Expo Go does not include the required Android module.';
 const androidChecks = [
   { id: 'os_version', title: 'Device and Android version' },

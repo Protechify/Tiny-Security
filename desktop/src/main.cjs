@@ -27,7 +27,7 @@ function trustedOrigin(value) {
 function decodePairingCode(value) {
   const code = String(value || '').trim().toUpperCase();
   if (!/^[A-Z0-9]{6}$/.test(code)) throw new Error('Enter the current six-character pairing code from the device page.');
-  const configured = process.env.TINYMAGIQ_SERVER_ORIGIN || 'https://tinymagiq-web.onrender.com';
+  const configured = process.env.TINYMAGIQ_SERVER_ORIGIN || 'https://tinymagiq-api.onrender.com';
   return { server: trustedOrigin(configured), code };
 }
 async function request(origin, endpoint, credential, body) {

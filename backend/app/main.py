@@ -321,7 +321,7 @@ def pairing(device_id: str, user=Depends(current_user), db=Depends(get_db)):
 @app.post('/api/helpers/pair')
 def pair_helper(data: PairInput, request: Request, db=Depends(get_db)):
     throttle(db, 'pair:' + (request.client.host if request.client else 'unknown'), 15)
-    expected_origin = settings().web_origin.rstrip('/')
+    expected_origin = settings().api_origin.rstrip('/')
     code = data.code.strip().upper()
     if not code.isascii() or not code.isalnum() or len(code) != 6:
         raise HTTPException(400, 'Enter the six-character pairing code shown for this device.')

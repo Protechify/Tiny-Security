@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     secret_key: str = ''
     environment: str = 'development'
     web_origin: str = 'http://localhost:5173'
+    api_origin: str = 'https://tinymagiq-api.onrender.com'
     manager_email: str = 'admintinymagiq@gmail.com'
     email_only_login: bool = False
     smtp_host: str = ''

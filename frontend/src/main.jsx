@@ -67,7 +67,7 @@ function Login({onLogin}){
     e.preventDefault(); setBusy(true); setError('');
     try {
       if(devMode){ const result=await post('/auth/dev-session',{email}); csrf=result.csrf; onLogin(result.user); }
-      else { await post('/auth/request-code',{email}); setStep('code'); }
+      else { const result=await post('/auth/request-code',{email}); if(result.user){ csrf=result.csrf; onLogin(result.user); } else setStep('code'); }
     }
     catch(err){setError(err.message)} finally {setBusy(false)}
   }

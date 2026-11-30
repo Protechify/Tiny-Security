@@ -74,13 +74,25 @@ def active_invitation(db, user):
 
 
 @app.post('/api/auth/request-code')
-def request_code(data: EmailInput, request: Request, db=Depends(get_db)):
+def request_code(data: EmailInput, request: Request, response: Response, db=Depends(get_db)):
     if not is_allowed_login_email(data.email):
         raise HTTPException(403, 'You’re not on tinymagiq.com.')
     throttle(db, 'login-ip:' + (request.client.host if request.client else 'unknown'), 30)
     throttle(db, 'login-email:' + data.email.lower(), 5)
     user = email_user(db, data.email)
     if user and active_invitation(db, user):
+        if settings().email_only_login:
+            raw = token()
+            session = Session(user_id=user.id, token_hash=digest(raw), csrf=token(), expires_at=now() + timedelta(hours=settings().session_hours))
+            db.add(session)
+            audit(db, user, 'email_only_session', user.id)
+            db.commit()
+            response.set_cookie('security_session', raw, httponly=True, secure=settings().secure_cookies,
+                                samesite='none' if settings().secure_cookies else 'strict',
+                                max_age=settings().session_hours * 3600, path='/')
+            return {'user': {'id': user.id, 'email': user.email, 'name': user.name, 'role': user.role,
+                             'organization': db.get(Organization, user.org_id).name}, 'csrf': session.csrf,
+                    'email_only': True}
         code = f'{secrets.randbelow(1000000):06d}'
         db.execute(delete(LoginChallenge).where(LoginChallenge.user_id == user.id))
         challenge = LoginChallenge(user_id=user.id, code_hash=digest(user.id + ':' + code), expires_at=now() + timedelta(minutes=10))

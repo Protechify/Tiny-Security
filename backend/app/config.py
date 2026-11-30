@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     environment: str = 'development'
     web_origin: str = 'http://localhost:5173'
     manager_email: str = 'admintinymagiq@gmail.com'
+    email_only_login: bool = False
     smtp_host: str = ''
     smtp_port: int = 1025
     smtp_username: str = ''

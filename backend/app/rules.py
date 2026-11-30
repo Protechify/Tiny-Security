@@ -44,7 +44,21 @@ def seed_definitions(db):
 
 
 def current_rules(db, org_id):
-    return db.scalar(select(RuleVersion).where(RuleVersion.org_id == org_id).order_by(RuleVersion.version.desc()).limit(1))
+    current = db.scalar(select(RuleVersion).where(RuleVersion.org_id == org_id).order_by(RuleVersion.version.desc()).limit(1))
+    if not current:
+        return None
+    # Older organizations were seeded with Android screen-lock + update rules.
+    # Migrate that exact legacy shape on the first normal API request. Do not
+    # overwrite a manager's later custom Android rule configuration.
+    platforms = current.data.get('platforms', {})
+    android = platforms.get('android', {})
+    if 'updates' in android and 'os_version' not in android and 'security_patch' not in android:
+        upgraded = {**current.data, 'platforms': {**platforms, 'android': starter_rules()['platforms']['android']}}
+        migrated = RuleVersion(org_id=org_id, version=current.version + 1, data=upgraded)
+        db.add(migrated)
+        db.commit()
+        return migrated
+    return current
 
 
 def attention_message(issues, actions):

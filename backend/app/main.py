@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from fastapi import FastAPI, Depends, HTTPException, Request, Response, UploadFile, File, Form, Query, Body
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse, FileResponse, JSONResponse
+from fastapi.responses import StreamingResponse, FileResponse, JSONResponse, RedirectResponse
 from sqlalchemy import select, delete
 from sqlalchemy.exc import IntegrityError
 from PIL import Image, UnidentifiedImageError
@@ -266,6 +266,8 @@ def delete_device(device_id: str, user=Depends(current_user), db=Depends(get_db)
 @app.get('/api/downloads/{platform}')
 def download_helper(platform: str, user=Depends(current_user)):
     if platform == 'windows':
+        if settings().windows_helper_url:
+            return RedirectResponse(settings().windows_helper_url, status_code=307)
         executable = Path(settings().windows_helper_exe)
         if not executable.is_absolute():
             executable = Path(__file__).resolve().parents[2] / executable

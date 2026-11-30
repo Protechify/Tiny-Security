@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     session_hours: int = 8
     helpers_dir: str = '../helpers'
     windows_helper_exe: str = 'desktop/releases/TinyMagiqSecurityCheck-Setup.exe'
+    windows_helper_url: str = ''
     macos_helper_dmg: str = 'desktop/releases/TinyMagiqSecurityCheck.dmg'
     android_helper_apk: str = 'mobile/companion/releases/TinyMagiqSecurityCheck-android-preview.apk'
     ios_helper_ipa: str = 'mobile/companion/releases/TinyMagiqSecurityCheck-ios-preview.ipa'

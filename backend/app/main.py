@@ -284,9 +284,19 @@ def download_helper(platform: str, user=Depends(current_user)):
             raise HTTPException(503, 'The macOS desktop app has not been packaged for this server yet.')
         return FileResponse(disk_image, media_type='application/x-apple-diskimage', filename='TinyMagiqSecurityCheck.dmg')
     if platform == 'android':
-        apk = Path(settings().android_helper_apk)
-        if not apk.is_absolute():
-            apk = Path(__file__).resolve().parents[2] / apk
+        repo_root = Path(__file__).resolve().parents[2]
+        # Prefer the current companion build.  Some deployment providers do
+        # not materialize Git-LFS files, so keep the normal checked-in APK as
+        # a fallback instead of accidentally serving an LFS pointer/old path.
+        candidates = [
+            repo_root / 'mobile/companion/releases/TinyMagiqSecurityCheck-android-preview.apk',
+            repo_root / 'mobile/android_security.apk',
+        ]
+        configured_apk = Path(settings().android_helper_apk)
+        if not configured_apk.is_absolute():
+            configured_apk = repo_root / configured_apk
+        candidates.append(configured_apk)
+        apk = next((candidate for candidate in candidates if candidate.is_file() and candidate.stat().st_size > 1_000_000), candidates[0])
         if not apk.is_file():
             raise HTTPException(503, 'The Android test APK has not been built for this server yet.')
         return FileResponse(apk, media_type='application/vnd.android.package-archive', filename='TinyMagiqSecurityCheck-android-preview.apk')

@@ -3,7 +3,7 @@ const { execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const HELPER_BUILD = 'win-5checks-1.4.0-hosted-api';
+const HELPER_BUILD = 'win-5checks-1.5.0-hosted-api';
 const HOSTED_API_ORIGIN = 'https://tinymagiq-api.onrender.com';
 const CHECKS = process.platform === 'win32' ? ['defender', 'updates', 'firewall', 'bitlocker', 'screen_lock'] : ['os_version', 'filevault', 'mac_firewall'];
 const FIXABLE = new Set(['defender', 'firewall', 'bitlocker', 'screen_lock']);
@@ -104,6 +104,28 @@ function commandFailureMessage(error) {
   return text.slice(0, 300) || 'The Windows command failed.';
 }
 
+function screenLockFixScript() {
+  return `$signature = @'
+using System;
+using System.Runtime.InteropServices;
+public static class TinyMagiqScreenParameters {
+  [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+  public static extern bool Set(uint action, uint uiParam, IntPtr pvParam, uint flags);
+}
+'@
+Add-Type -TypeDefinition $signature -ErrorAction SilentlyContinue
+$key = "HKCU:\\Control Panel\\Desktop"
+$flags = 3
+if (-not [TinyMagiqScreenParameters]::Set(0x0011, 1, [IntPtr]::Zero, $flags)) { throw "Windows could not enable the screen saver." }
+if (-not [TinyMagiqScreenParameters]::Set(0x000F, 600, [IntPtr]::Zero, $flags)) { throw "Windows could not set the screen saver timeout." }
+if (-not [TinyMagiqScreenParameters]::Set(0x0077, 1, [IntPtr]::Zero, $flags)) { throw "Windows could not enable login on screen-saver resume." }
+Set-ItemProperty -Path $key -Name ScreenSaveActive -Value "1" -Type String -Force
+Set-ItemProperty -Path $key -Name ScreenSaverIsSecure -Value "1" -Type String -Force
+Set-ItemProperty -Path $key -Name ScreenSaveTimeOut -Value "600" -Type String -Force
+if (Test-Path "$env:SystemRoot\\System32\\scrnsave.scr") { Set-ItemProperty -Path $key -Name SCRNSAVE.EXE -Value "$env:SystemRoot\\System32\\scrnsave.scr" -Type String -Force }
+& "$env:SystemRoot\\System32\\rundll32.exe" user32.dll,UpdatePerUserSystemParameters`;
+}
+
 async function fixWindows(checkId) {
   const scripts = {
     defender: 'Start-Service -Name WinDefend -ErrorAction Stop; Set-MpPreference -DisableRealtimeMonitoring $false -ErrorAction Stop',
@@ -111,6 +133,7 @@ async function fixWindows(checkId) {
     bitlocker: '$volume=Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop; if($volume.VolumeStatus -eq "FullyEncrypted"){if($volume.ProtectionStatus.ToString() -ne "On"){Resume-BitLocker -MountPoint $env:SystemDrive -ErrorAction Stop}} elseif($volume.VolumeStatus -eq "FullyDecrypted"){ $tpm=Get-Tpm -ErrorAction Stop; if(-not $tpm.TpmPresent){throw "This computer has no available TPM. Enable TPM in UEFI/BIOS first."}; if(-not $tpm.TpmReady){throw "The TPM is present but not ready. Initialize it in Windows Security or ask IT."}; Enable-BitLocker -MountPoint $env:SystemDrive -EncryptionMethod XtsAes256 -UsedSpaceOnly -TpmProtector -SkipHardwareTest -Confirm:$false -ErrorAction Stop } else { throw "BitLocker is already changing state; let that operation finish before retrying." }',
     screen_lock: '$key="HKCU:\\Control Panel\\Desktop"; Set-ItemProperty -Path $key -Name ScreenSaveActive -Value "1" -Type String -Force; Set-ItemProperty -Path $key -Name ScreenSaverIsSecure -Value "1" -Type String -Force; Set-ItemProperty -Path $key -Name ScreenSaveTimeOut -Value "600" -Type String -Force; if(Test-Path "$env:SystemRoot\\System32\\scrnsave.scr"){Set-ItemProperty -Path $key -Name SCRNSAVE.EXE -Value "$env:SystemRoot\\System32\\scrnsave.scr" -Type String -Force}; & "$env:SystemRoot\\System32\\rundll32.exe" user32.dll,UpdatePerUserSystemParameters',
   };
+  scripts.screen_lock = screenLockFixScript();
   if (!Object.hasOwn(scripts, checkId)) throw new Error('This Windows fix is not supported by the helper.');
   try {
     await runWindowsPowerShell(scripts[checkId], checkId === 'bitlocker' ? 120000 : 60000);

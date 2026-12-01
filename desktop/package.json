@@ -37,7 +37,8 @@
       "target": [
         "nsis"
       ],
-      "artifactName": "TinyMagiqSecurityCheck-Setup.${ext}"
+      "artifactName": "TinyMagiqSecurityCheck-Setup.${ext}",
+      "signAndEditExecutable": false
     },
     "nsis": {
       "oneClick": false,

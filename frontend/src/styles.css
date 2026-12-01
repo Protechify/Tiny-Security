@@ -10,3 +10,4 @@
 @media(max-width:650px){.checks-layout{grid-template-columns:1fr;gap:17px}.checks-nav{display:flex;overflow-x:auto;gap:9px;padding-bottom:5px}.checks-nav>div{display:flex;align-items:center;gap:5px;flex-shrink:0}.checks-nav>div>span{display:none}.checks-nav button{white-space:nowrap;border:1px solid var(--line);min-height:40px;padding:8px}.checks-detail{padding:19px}}
 .dev-access{display:grid;gap:12px;margin:24px 0}.dev-access .button{width:100%}.dev-badge{color:#846c43;font-weight:700;letter-spacing:.4px}
 .check-explanation{white-space:pre-line;color:#526b5e}.check-explanation p{margin:0}.check-explanation .check-next-step{margin-top:8px;color:#405d4d}.check-next-step strong{color:#254c3e}
+.device-groups .device-card-header .checkbox{display:none}

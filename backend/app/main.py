@@ -426,6 +426,8 @@ def create_remediation_job(db, device, check_ids, job_type, job_data=None):
 
 @app.post('/api/devices/{device_id}/jobs')
 def start_job(device_id: str, data: CheckJobInput | None = Body(default=None), user=Depends(current_user), db=Depends(get_db)):
+    if user.role == 'manager':
+        raise HTTPException(403, 'Managers can view device results, but employees must run checks from their paired device app.')
     device = device_for(db, user, device_id)
     if device.platform not in AUTO_CHECKS:
         raise HTTPException(409, 'Manager-initiated checks are not available for this device platform yet.')
@@ -466,6 +468,8 @@ def schedule_updates(device_id: str, data: UpdateScheduleInput, user=Depends(cur
 
 @app.post('/api/devices/{device_id}/jobs/cancel')
 def cancel_job(device_id: str, user=Depends(current_user), db=Depends(get_db)):
+    if user.role == 'manager':
+        raise HTTPException(403, 'Managers cannot cancel employee device checks.')
     device = device_for(db, user, device_id)
     job = db.scalar(select(CheckJob).where(
         CheckJob.device_id == device.id,

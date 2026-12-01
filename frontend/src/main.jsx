@@ -146,13 +146,14 @@ function DevicesPage({devices,manager,employees,onSelect,onAdd,onDelete,onRunChe
 
 function CheckDevicesModal({devices,onClose,onRun}){const [checks,setChecks]=useState(['defender','updates','firewall','bitlocker','screen_lock']);const [busy,setBusy]=useState(false);const [error,setError]=useState('');const options=[['defender','Antivirus protection'],['updates','Software update status'],['firewall','Firewall (Domain, Private, Public)'],['bitlocker','Device encryption'],['screen_lock','Screen lock']];async function submit(){if(!checks.length)return;setBusy(true);setError('');for(const device of devices){const ok=await onRun(device,checks);if(!ok){setError(`Could not queue the request for ${device.name}. Review the message on the page.`);setBusy(false);return}}setBusy(false);onClose()}return <Modal title="Choose Windows checks" onClose={onClose}><p className="modal-intro">A paired TinyMagiq app receives this request. Start the app manually as administrator on each Windows device. It must remain open to receive the request.</p><p><strong>Selected devices:</strong></p><div className="check-list">{devices.map(d=><div className="check-meta" key={d.id}><strong>{d.name}</strong><span className={`tag ${d.paired&&d.online?'good':'neutral'}`}>{!d.paired?'Not paired':d.online?'Connected now':'Helper offline'}</span></div>)}</div>{devices.some(d=>!d.paired||!d.online)&&<p className="note">Offline or unpaired devices cannot pop open yet. Requests wait up to 30 minutes; start and pair the helper on that PC during that time. A website cannot start an app on a remote computer by itself.</p>}<div className="check-list">{options.map(([id,label])=><label className="checkbox" key={id}><input type="checkbox" checked={checks.includes(id)} onChange={e=>setChecks(e.target.checked?[...checks,id]:checks.filter(v=>v!==id))}/><span>{label}</span></label>)}</div><p className="note">The helper reads only these settings. It does not change them. Screen lock checks report the screen-saver sign-in setting; sign-in after sleep is shown as unavailable.</p><FormError error={error}/><div className="button-row"><Button disabled={busy||!checks.length} onClick={submit}>{busy?'Sending…':'Check selected devices'}</Button><Button secondary onClick={onClose}>Cancel</Button></div></Modal>}
 
-function DevicePage({device:d,user,action,refresh,onBack,onModal}){
+function DevicePage({device:d,user,action,refresh,onBack,onModal:onOpenModal}){
   const [pair,setPair]=useState(null);
   const [tab,setTab]=useState('checks');
   const [historyRows,setHistoryRows]=useState([]);
   const [historyError,setHistoryError]=useState('');
   const [more,setMore]=useState(true);
   const [historyBusy,setHistoryBusy]=useState(false);
+  const [screenLockFixing,setScreenLockFixing]=useState(false);
   const owner=d.user_id===user.id;
   async function loadHistory(reset=false){setHistoryBusy(true);try{const rows=await api(`/devices/${d.id}/history?offset=${reset?0:historyRows.length}&limit=30`);setHistoryRows(reset?rows:[...historyRows,...rows]);setMore(rows.length===30);setHistoryError('')}catch(e){setHistoryError(e.message)}finally{setHistoryBusy(false)}}
   useEffect(()=>{setPair(null);setTab('checks');setHistoryRows([])},[d.id]);
@@ -160,6 +161,8 @@ function DevicePage({device:d,user,action,refresh,onBack,onModal}){
   const canPair=['windows','macos','android','ios'].includes(d.platform);
   const isMobile=['android','ios'].includes(d.platform);
   async function requestCheck(){const success=isMobile?'Check request queued. Open the paired companion app to collect and submit results.':d.online?'Check requested. The connected Windows app will run it and send results.':'Check queued. Start the paired Windows app manually as administrator; it must be open to receive the request.';await action(()=>post(`/devices/${d.id}/jobs`),success)}
+  async function fixScreenLock(){if(screenLockFixing)return;setScreenLockFixing(true);try{await action(()=>post(`/devices/${d.id}/fixes`,{check_ids:['screen_lock']}),'Screen-lock fix requested. The helper is applying and re-checking all settings.')}finally{setScreenLockFixing(false)}}
+  async function onModal(value){if(value?.type==='fix'&&value.check?.check_id==='screen_lock'){await fixScreenLock();return}onOpenModal(value)}
   async function cancelCheck(){if(!d.job||!['pending','running'].includes(d.job.status))return;if(!window.confirm('Are you sure you want to cancel this check? The helper may already be collecting information, and no results will be saved.'))return;await action(()=>post(`/devices/${d.id}/jobs/cancel`),'Check request cancelled. No results were saved.')}
   const activeJob=['pending','running'].includes(d.job?.status);
   return <>

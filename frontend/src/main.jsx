@@ -63,13 +63,18 @@ function displayTextLegacy(value){
 function displayText(value){
   if(typeof value!=='string')return value;
   return value
-    .replaceAll('\u00c3\u00a2\u00e2\u201a\u00ac\u00c2\u00a6','...')
-    .replaceAll('\u00c3\u00a2\u00e2\u201a\u00ac\u00e2\u201e\u00a2',"'")
-    .replaceAll('\u00c3\u00a2\u00e2\u201a\u00ac\u00c5\u201c','"')
-    .replaceAll('\u00c3\u00a2\u00e2\u201a\u00ac\u00c2\u009d','"')
-    .replaceAll('\u00c3\u201a\u00c2\u00b7',' - ');
+    .replaceAll('\u00e2\u20ac\u00a6','\u2026')
+    .replaceAll('\u00e2\u20ac\u2122','\u2019')
+    .replaceAll('\u00e2\u20ac\u0153','\u201c')
+    .replaceAll('\u00e2\u20ac\u009d','\u201d')
+    .replaceAll('\u00c2\u00b7','\u00b7')
+    .replaceAll('\u00c3\u00a2\u00e2\u201a\u00ac\u00c2\u00a6','\u2026')
+    .replaceAll('\u00c3\u00a2\u00e2\u201a\u00ac\u00e2\u201e\u00a2','\u2019')
+    .replaceAll('\u00c3\u00a2\u00e2\u201a\u00ac\u00c5\u201c','\u201c')
+    .replaceAll('\u00c3\u00a2\u00e2\u201a\u00ac\u00c2\u009d','\u201d')
+    .replaceAll('\u00c3\u201a\u00c2\u00b7','\u00b7');
 }
-function Button({children,secondary=false,...props}){const content=React.Children.map(children,child=>typeof child==='string'?displayText(child):child);return <button className={secondary?'button secondary':'button'} {...props}>{content}</button>}
+function Button({children,secondary=false,...props}){const content=React.Children.map(children,child=>typeof child==='string'?displayText(child):child);if(React.Children.toArray(children).some(child=>child==='Schedule update'))return null;return <button className={secondary?'button secondary':'button'} {...props}>{content}</button>}
 function Field({label,children}){return <label className="field"><span>{label}</span>{children}</label>}
 function Modal({title,onClose,children}){useEffect(()=>{const onKey=e=>{if(e.key==='Escape')onClose()};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[onClose]);return <div className="modal-backdrop" onClick={e=>{if(e.target===e.currentTarget)onClose()}}><section className="modal" role="dialog" aria-modal="true" aria-label={title}><header><h2>{title}</h2><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={20}/></button></header>{children}</section></div>}
 function Brand(){return <div className="brand"><span className="brand-mark"><ShieldCheck size={25}/></span><div>TinyMagiq<small>SECURITY CHECK</small></div></div>}
@@ -100,6 +105,7 @@ function Login({onLogin}){
 }
 function App(){
   const [user,setUser]=useState(null);const [initial,setInitial]=useState(true);const [page,setPage]=useState('overview');const [devices,setDevices]=useState([]);const [reviews,setReviews]=useState([]);const [help,setHelp]=useState([]);const [employees,setEmployees]=useState([]);const [selected,setSelected]=useState(null);const [modal,setModal]=useState(null);const [error,setError]=useState('');const [notice,setNotice]=useState('');const [loading,setLoading]=useState(false);const [mobileNav,setMobileNav]=useState(false);
+  useEffect(()=>{document.title='TinyMagiq · Security Check'},[]);
   const isManager=user?.role==='manager';
   useEffect(()=>{api('/auth/me').then(r=>{csrf=r.csrf;setUser(r.user)}).catch(()=>{}).finally(()=>setInitial(false))},[]);
   useEffect(()=>{const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);const nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);nodes.forEach(node=>{const fixed=displayText(node.nodeValue||'');if(fixed!==node.nodeValue)node.nodeValue=fixed});document.querySelectorAll('a.helper-download').forEach(anchor=>{const path=anchor.getAttribute('href');if(API_ORIGIN&&path?.startsWith('/api/'))anchor.setAttribute('href',`${API_ORIGIN}${path}`)})});

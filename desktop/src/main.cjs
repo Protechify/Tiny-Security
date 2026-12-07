@@ -5,8 +5,10 @@ const path = require('node:path');
 const { LocalStore } = require('./local-store.cjs');
 const { DesktopChecks } = require('./desktop-checks.cjs');
 const { DesktopActions, ACTIONS } = require('./desktop-actions.cjs');
+const { UpdateWorkflow, currentJob, changeJob } = require('./update-workflow.cjs');
+const { nativeFor, startWorker } = require('./update-worker.cjs');
 
-const HELPER_BUILD = 'desktop-offline-2.0.1';
+const HELPER_BUILD = 'desktop-update-2.1.0';
 const HOSTED_API_ORIGIN = 'https://tinymagiq-api.onrender.com';
 const CHECKS = process.platform === 'win32' ? ['defender', 'updates', 'firewall', 'bitlocker', 'screen_lock'] : ['os_version', 'filevault', 'mac_firewall'];
 const FIXABLE = new Set(['defender', 'firewall', 'bitlocker', 'screen_lock']);
@@ -20,6 +22,8 @@ let activeJobId = '';
 let localStore;
 let desktopChecks;
 let desktopActions;
+let updateNative;
+let updateWorkflow;
 let ticking = false;
 
 function appRoot() { return app.getPath('userData'); }
@@ -161,18 +165,18 @@ async function fixWindows(checkId) {
   }
 }
 
-async function scheduleWindowsUpdate(data) {
-  const startAt = new Date(String(data?.start_at || ''));
-  if (Number.isNaN(startAt.getTime())) throw new Error('The Windows Update schedule is invalid.');
-  const seconds = Math.floor((startAt.getTime() - Date.now()) / 1000);
-  if (seconds < 0 || seconds > 7 * 24 * 60 * 60) throw new Error('Choose a Windows Update time within the next seven days.');
-  const scan = 'Start-Process -FilePath "$env:SystemRoot\\System32\\UsoClient.exe" -ArgumentList "StartScan" -WindowStyle Hidden';
-  const restart = data.restart_mode === 'scheduled' ? `; & "$env:SystemRoot\\System32\\shutdown.exe" /r /t ${Math.max(60, seconds)} /c "TinyMagiq scheduled Windows Update restart"` : '';
-  await runWindowsPowerShell(`${scan}${restart}`, 30000);
-  return { scheduled_for: startAt.toISOString(), restart_scheduled: data.restart_mode === 'scheduled' };
+async function scheduleWindowsUpdate() {
+  throw new Error('Use the Windows Update and restart controls in the desktop app. Legacy scan-and-restart jobs are no longer supported.');
 }
 
 async function collectWindows(checkId) {
+  if (checkId === 'updates') {
+    const observed = await updateNative.status();
+    const cached = localStore.getState('wu-status');
+    if (observed.scan_source !== 'online') observed.last_checked_at = cached?.last_online_at || null;
+    localStore.setState('wu-status', { observed, last_online_at: observed.scan_source === 'online' ? observed.last_checked_at : cached?.last_online_at || null });
+    return observed;
+  }
   const scripts = {
      defender: 'Get-MpComputerStatus | Select-Object AntivirusEnabled,AMServiceEnabled,RealTimeProtectionEnabled,AntivirusSignatureAge,AntivirusSignatureLastUpdated,QuickScanAge,QuickScanEndTime,FullScanAge,FullScanEndTime | ConvertTo-Json -Compress',
     firewall: 'Get-NetFirewallProfile | Select-Object Name,@{Name="Enabled";Expression={[bool]$_.Enabled}} | ConvertTo-Json -Compress',
@@ -245,7 +249,7 @@ async function runCheck(checkId) {
   return { check_id: checkId, observed: result.observed || result, error_code: result.error_code || '' };
 }
 async function pollOnce() {
-  if (!credentials || polling || desktopChecks?.busy || desktopChecks?.syncing || desktopActions?.busy) return;
+  if (!credentials || polling || desktopChecks?.busy || desktopChecks?.syncing || desktopActions?.busy || updateWorkflow?.snapshot().running || updateWorkflow?.changing) return;
   polling = true;
   publishDesktopState();
   try {
@@ -314,14 +318,23 @@ async function pollOnce() {
 function publishDesktopState() {
   if (desktopChecks && win && !win.isDestroyed()) win.webContents.send('companion:update', { type: 'state', state: desktopState() });
 }
-function desktopState() { return { ...desktopChecks.snapshot(), remoteBusy: polling, fixing: desktopActions?.checkId || '' }; }
+function desktopState() { return { ...desktopChecks.snapshot(), remoteBusy: polling, fixing: desktopActions?.checkId || '',
+  windowsUpdate: updateWorkflow?.snapshot(), updateStatus: localStore?.getState('wu-status')?.observed || null }; }
 async function tick() {
   if (ticking || !desktopChecks || desktopChecks.busy || polling || desktopActions?.busy) return;
   ticking = true;
   try {
+    if (updateWorkflow) { await updateWorkflow.reconcile(); await updateWorkflow.sync(); }
+    if (updateWorkflow?.snapshot().running || updateWorkflow?.changing) return;
     await desktopChecks.refreshConfig();
-    if (desktopActions?.busy) return;
+    if (desktopActions?.busy || updateWorkflow?.changing || updateWorkflow?.snapshot().running) return;
     await desktopChecks.sync(HELPER_BUILD);
+    const job = currentJob(localStore);
+    if (job?.needs_recheck && job.device_id === credentials?.device_id && !updateWorkflow?.snapshot().running) {
+      await desktopChecks.run();
+      changeJob(localStore, job.id, value => ({ ...value, needs_recheck: false }), Date.now, false);
+      await desktopChecks.sync(HELPER_BUILD);
+    }
     if (desktopChecks.connection === 'Connected') await pollOnce();
   } catch (error) {
     lastProblem = `Local results need attention: ${error.message}`;
@@ -338,18 +351,32 @@ function validSender(event) {
 function handle(channel, callback) { ipcMain.handle(channel, (event, ...args) => { if (!validSender(event)) throw new Error('Rejected an untrusted app request.'); return callback(...args); }); }
 
 handle('companion:get-info', () => ({ platform: process.platform === 'win32' ? 'Windows' : 'macOS', build: HELPER_BUILD,
-  fixIds: process.platform === 'win32' ? Object.keys(ACTIONS) : [] }));
+  fixIds: process.platform === 'win32' ? Object.keys(ACTIONS).filter(id => id !== 'updates') : [], updateAutomation: process.platform === 'win32' }));
 handle('companion:get-status', () => desktopState());
 handle('companion:check', async () => {
-  if (polling || desktopActions.busy) throw new Error('A check or fix is running. Wait for it to finish.');
+  if (polling || desktopActions.busy || updateWorkflow?.snapshot().running || updateWorkflow?.changing) throw new Error('A check, fix or update is running. Wait for it to finish.');
   const result = await desktopChecks.run();
   void tick();
   return result;
 });
 handle('companion:fix', async checkId => {
   if (process.platform !== 'win32') throw new Error('Desktop fixes are available for Windows devices only.');
+  if (updateWorkflow?.snapshot().running || updateWorkflow?.changing) throw new Error('Wait for the Windows Update operation to finish.');
   try { return await desktopActions.execute(checkId); }
   finally { void tick(); }
+});
+handle('companion:update-plan', async data => {
+  if (!updateWorkflow) throw new Error('Windows Update automation requires Windows.');
+  try { return await updateWorkflow.schedule(data); } finally { void tick(); }
+});
+handle('companion:update-cancel', async id => {
+  if (!updateWorkflow) throw new Error('Windows Update automation requires Windows.');
+  return updateWorkflow.cancel(id);
+});
+handle('companion:update-settings', async () => {
+  if (process.platform !== 'win32') throw new Error('Windows Update settings require Windows.');
+  await shell.openExternal('ms-settings:windowsupdate');
+  return { message: 'Windows Update opened. Complete any manual approval there, then check this device again.' };
 });
 handle('companion:network-online', () => {
   if (desktopChecks.account) for (const run of localStore.list(desktopChecks.account)) {
@@ -359,7 +386,7 @@ handle('companion:network-online', () => {
   void tick();
 });
 handle('companion:pair', async input => {
-  if (desktopChecks.busy || desktopChecks.syncing || polling || desktopChecks.refreshing || desktopActions.busy) throw new Error('Wait for the current operation to finish before pairing.');
+  if (desktopChecks.busy || desktopChecks.syncing || polling || desktopChecks.refreshing || desktopActions.busy || updateWorkflow?.snapshot().active || updateWorkflow?.changing) throw new Error('Finish or cancel the current operation before pairing.');
   if (!input || typeof input.code !== 'string') throw new Error('Enter the current one-time pairing code from the device page.');
   const { server, code } = decodePairingCode(input.code.replace(/\s/g, ''));
   const platform = process.platform === 'win32' ? 'windows' : 'macos';
@@ -372,7 +399,7 @@ handle('companion:pair', async input => {
   beginPolling(); return { server };
 });
 handle('companion:unpair', async () => {
-  if (desktopChecks.busy || desktopChecks.syncing || polling || desktopChecks.refreshing || desktopActions.busy) throw new Error('Wait for the current operation to finish before unpairing.');
+  if (desktopChecks.busy || desktopChecks.syncing || polling || desktopChecks.refreshing || desktopActions.busy || updateWorkflow?.snapshot().active || updateWorkflow?.changing) throw new Error('Finish or cancel the current operation before unpairing.');
   if (credentials) await request(credentials.server, '/helpers/unpair', credentials.credential, {});
   credentials = null; if (pollTimer) clearInterval(pollTimer); pollTimer = null;
   desktopChecks.setSession(null);
@@ -394,13 +421,16 @@ function disableAutoStart() {
   if (process.platform !== 'win32') return;
   try { app.setLoginItemSettings({ openAtLogin: false }); } catch {}
 }
-if (!app.requestSingleInstanceLock()) app.quit();
+const workerArgument = process.argv.find(value => value.startsWith('--update-worker='));
+if (workerArgument) startWorker(require('electron'), workerArgument.slice('--update-worker='.length));
+else if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
   app.whenReady().then(() => {
     disableAutoStart();
     fs.mkdirSync(appRoot(), { recursive: true });
     localStore = new LocalStore(path.join(appRoot(), 'security-results.db'), safeStorage);
+    if (process.platform === 'win32') updateNative = nativeFor(app);
     desktopChecks = new DesktopChecks({ store: localStore, request, collect: runCheck, checkIds: CHECKS,
       emit: () => publishDesktopState(),
       saveSession: value => { saveCredential(value); credentials = value; },
@@ -413,6 +443,15 @@ else {
           buttons: ['Cancel', 'Fix setting'], defaultId: 0, cancelId: 0,
           title: 'Confirm setting change', message: `Fix ${action.title.toLowerCase()} on this computer?`,
           detail: `${action.detail}\n\nThe app will check again and save new results afterward. Some changes require running the app as administrator under the same Windows account.` });
+        return choice.response === 1;
+      },
+    });
+    if (updateNative) updateWorkflow = new UpdateWorkflow({ store: localStore, native: updateNative, runner: desktopChecks, request,
+      emit: publishDesktopState, busy: () => polling || desktopChecks.busy || desktopChecks.syncing || desktopActions.busy,
+      confirm: async plan => {
+        const choice = await require('electron').dialog.showMessageBox(win, { type: 'question', buttons: ['Cancel', 'Confirm plan'], defaultId: 0, cancelId: 0,
+          title: 'Confirm Windows Update plan', message: plan.mode === 'restart' ? 'Schedule this computer to restart?' : 'Download and install Windows updates?',
+          detail: `Start: ${new Date(plan.start_at).toLocaleString()} (${Intl.DateTimeFormat().resolvedOptions().timeZone})\n${plan.allow_restart ? 'A restart is approved only if Windows requires it. A 60-second cancellation warning will appear first.' : 'Do not restart automatically. The app will ask you to choose a restart time.'}\n${plan.replacing ? 'This replaces the previous schedule.\n' : ''}Scheduled work can run with this app closed while you remain signed in. Save your work. Company policies and manual update approvals are respected.` });
         return choice.response === 1;
       },
     });

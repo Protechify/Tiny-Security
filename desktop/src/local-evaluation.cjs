@@ -2,6 +2,11 @@
 function evaluateLocal(result, requirement) {
   const value = result.observed || {};
   const incomplete = explanation => ({ outcome: 'Could not check', explanation });
+  if (result.check_id === 'updates' && requirement?.condition === 'updates' && requirement.accepted_sources?.includes('automatic')) {
+    if (value.reboot_required === true) return { outcome: 'Needs attention', explanation: 'Windows needs a restart to finish applying updates. Save your work, then choose Restart now or Schedule restart.' };
+    if (['cached','unavailable'].includes(value.scan_source)) return incomplete(`New update availability is unverified. ${value.scan_source === 'cached' ? `Cached pending updates: ${value.pending_count ?? 'unknown'}.` : 'No usable cached update list.'} Last online check: ${value.last_checked_at || 'unknown'}. ${value.error_detail || 'Connect to Windows Update and check again.'}`);
+    if ('reboot_required' in value && value.reboot_required === null) return incomplete('The Windows restart requirement could not be read.');
+  }
   if (result.error_code) return incomplete(`Could not check (${result.error_code}). ${result.error_code === 'permission_denied' ? 'Reopen the app as administrator under the same Windows account and check again.' : 'Review the setting in Windows Settings and check again.'}`);
   if (!requirement) return { outcome: 'Informational', explanation: 'Collected for information; no company requirement is configured.' };
   if (!requirement.accepted_sources?.includes('automatic')) return incomplete('Company policy requires other evidence. Review this check on the website.');

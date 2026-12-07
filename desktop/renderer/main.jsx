@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CheckCircle2, CircleHelp, HardDrive, Link2, LockKeyhole, RefreshCw, ShieldCheck, Unplug } from 'lucide-react';
+import WindowsUpdateControls from './WindowsUpdateControls.jsx';
 
 const TITLES = { defender: 'Antivirus protection', updates: 'Windows updates', firewall: 'Firewall', bitlocker: 'Drive encryption', screen_lock: 'Screen lock', os_version: 'macOS version', filevault: 'FileVault', mac_firewall: 'macOS firewall' };
 const time = value => value ? new Date(value).toLocaleString() : 'Not checked yet';
@@ -59,7 +60,7 @@ function App() {
 
   const latest = state.latest;
   const results = state.busy ? state.progress?.results || [] : latest?.results || [];
-  const locked = busy || state.busy || state.remoteBusy || state.syncing || Boolean(state.fixing);
+  const locked = busy || state.busy || state.remoteBusy || state.syncing || Boolean(state.fixing) || state.windowsUpdate?.running || state.windowsUpdate?.changing;
   const upload = state.syncing ? 'Uploading saved results…' : latest?.status === 'synced' ? 'Synced ✓ — website confirmed receipt' : latest?.status === 'blocked' ? 'Upload needs attention — results remain saved' : latest?.status === 'pending' ? 'Pending upload — retries automatically while this app is open' : latest?.status === 'interrupted' ? 'Previous check was interrupted. Run a new check.' : 'No completed results yet';
 
   return <main className="shell">
@@ -78,9 +79,10 @@ function App() {
         const result = results.find(item => item.check_id === check.id);
         const checking = state.busy && state.progress?.id === check.id;
         const outcome = checking ? 'Checking…' : result ? displayOutcome(result.outcome) : state.busy ? 'Waiting' : 'Ready';
-        const canFix = info.fixIds?.includes(check.id) && ['Needs attention', 'Could not check'].includes(outcome);
+        const canFix = check.id !== 'updates' && info.fixIds?.includes(check.id) && ['Needs attention', 'Could not check'].includes(outcome);
         return <article className="check-row" key={check.id}><div className="check-top"><strong>{check.title || TITLES[check.id]}</strong><span className={`result-label ${outcome === 'Passed' ? 'passed' : outcome === 'Needs attention' ? 'attention' : ''}`}>{checking ? <RefreshCw className="spin" size={14}/> : outcome === 'Passed' ? <CheckCircle2 size={14}/> : <CircleHelp size={14}/>} {outcome}</span></div>{result && <p>{result.explanation}</p>}{!result && <p>{check.requirement?.required ? 'Required by company policy' : check.requirement ? 'Included in company policy' : 'Informational check'}</p>}{canFix && <button className="fix-button" data-check-id={check.id} disabled={locked || !state.paired || !state.policyReady} onClick={() => fix(check.id)}>{state.fixing === check.id ? 'Fixing…' : 'Fix this setting'}</button>}</article>;
       })}</div>
+      {info.updateAutomation && <section className="wu-section"><h2>Windows Update and restart</h2><WindowsUpdateControls observed={state.updateStatus || results.find(row => row.check_id === 'updates')?.observed || {}} workflow={state.windowsUpdate} disabled={busy || state.busy || state.remoteBusy || state.syncing || Boolean(state.fixing)} onCheck={check} onMessage={setActionMessage} onError={setError}/></section>}
       {state.remoteBusy && <p className="status" role="status">{remoteStatus || 'Communicating with the website…'}</p>}
       <div className="local-summary" aria-live="polite"><HardDrive size={19}/><div><strong>{latest ? latest.status === 'collecting' ? 'Saving check progress on this computer' : 'Results saved on this computer' : 'Results will be saved on this computer first'}</strong><p>Last checked: {time(latest?.collected_at)}</p><p>{upload}</p>{latest?.received_at && <p>Uploaded: {time(latest.received_at)}</p>}{state.pending > 0 && <p>{state.pending} saved report(s) waiting for upload.</p>}{latest?.status === 'blocked' && <p>{latest.error}</p>}</div></div>
       <div className="check-action"><button className="primary" disabled={locked || !state.paired || !state.policyReady} onClick={check}>{state.busy ? <RefreshCw className="spin" size={18}/> : <ShieldCheck size={18}/>} {state.busy ? `Checking ${(state.progress?.completed || 0) + 1} of ${state.checks.length}…` : latest ? 'Check device again' : 'Check device'}</button></div>

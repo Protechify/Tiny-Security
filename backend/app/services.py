@@ -155,7 +155,8 @@ def device_view(db, device):
         item.update(result_dict(db, result))
         checks.append(item)
     user = db.get(User, device.user_id)
-    job = db.scalar(select(CheckJob).where(CheckJob.device_id == device.id).order_by(CheckJob.created_at.desc()).limit(1))
+    job = db.scalar(select(CheckJob).where(CheckJob.device_id == device.id, CheckJob.job_type != 'local_update').order_by(CheckJob.created_at.desc()).limit(1))
+    update_job = db.scalar(select(CheckJob).where(CheckJob.device_id == device.id, CheckJob.job_type == 'local_update').order_by(CheckJob.created_at.desc()).limit(1))
     if job and job.status in ('pending', 'running') and job.expires_at < now():
         job.status, job.progress = 'timed_out', 'The check timed out. Open the helper and try again.'
         db.commit()
@@ -167,7 +168,8 @@ def device_view(db, device):
             'paired': paired,
             'passed': sum(c['outcome'] == 'Passed' and c['required'] for c in checks),
             'required': sum(c['required'] for c in checks), 'checks': checks, 'rule_version': current.version,
-            'job': {'id': job.id, 'type': job.job_type, 'status': job.status, 'progress': job.progress, 'data': job.job_data or {}} if job else None}
+            'job': {'id': job.id, 'type': job.job_type, 'status': job.status, 'progress': job.progress, 'data': job.job_data or {}} if job else None,
+            'update_workflow': update_job.job_data if update_job else None}
 
 
 def visible_devices(db, user):
@@ -184,7 +186,7 @@ def validate_observed(check_id, observed):
                      'quick_scan_age_days', 'full_scan_age_days'},
         'firewall': {'profiles'}, 'bitlocker': {'volume_status', 'protection_status', 'encryption_percentage'},
         'filevault': {'enabled'}, 'mac_firewall': {'enabled'}, 'os_version': {'version'}, 'security_patch': {'patch_date'},
-        'updates': {'status', 'last_checked_at', 'pending_count'},
+        'updates': {'status', 'last_checked_at', 'pending_count', 'reboot_required', 'scan_source', 'downloaded_count', 'error_detail'},
         'screen_lock': {'confirmed', 'screen_saver_active', 'require_logon_on_resume', 'timeout_seconds', 'screen_saver_file', 'signin_after_sleep'},
     }
     if check_id not in fields or set(observed) - fields[check_id] - {'checked_at', 'remediation'}:
@@ -193,14 +195,14 @@ def validate_observed(check_id, observed):
         raise HTTPException(422, 'Collected value is too large.')
     if 'remediation' in observed and (not isinstance(observed['remediation'], dict) or len(str(observed['remediation'])) > 500):
         raise HTTPException(422, 'Invalid remediation details.')
-    for key in ('antivirus_enabled', 'service_enabled', 'real_time_protection', 'enabled', 'confirmed', 'screen_saver_active', 'require_logon_on_resume'):
+    for key in ('antivirus_enabled', 'service_enabled', 'real_time_protection', 'enabled', 'confirmed', 'screen_saver_active', 'require_logon_on_resume', 'reboot_required'):
         if key in observed and observed[key] is not None and type(observed[key]) is not bool:
             raise HTTPException(422, 'Expected a boolean collected value.')
     if 'profiles' in observed:
         profiles = observed['profiles']
         if not isinstance(profiles, dict) or set(profiles) - {'Domain', 'Private', 'Public'} or any(type(v) is not bool for v in profiles.values()):
             raise HTTPException(422, 'Invalid firewall profile values.')
-    for key in ('signature_age_days', 'encryption_percentage', 'quick_scan_age_days', 'full_scan_age_days', 'pending_count', 'timeout_seconds'):
+    for key in ('signature_age_days', 'encryption_percentage', 'quick_scan_age_days', 'full_scan_age_days', 'pending_count', 'timeout_seconds', 'downloaded_count'):
         if key in observed and observed[key] is not None and (type(observed[key]) not in (int, float) or not 0 <= observed[key] <= 100000):
             raise HTTPException(422, 'Invalid numeric collected value.')
     for key in ('version', 'volume_status', 'protection_status', 'patch_date', 'signature_last_updated', 'quick_scan_end_time', 'full_scan_end_time', 'status', 'last_checked_at', 'signin_after_sleep'):
@@ -209,3 +211,7 @@ def validate_observed(check_id, observed):
     for key in ('version', 'volume_status', 'protection_status', 'patch_date'):
         if key in observed and (not isinstance(observed[key], str) or len(observed[key]) > 100):
             raise HTTPException(422, 'Invalid collected text.')
+    if 'scan_source' in observed and observed['scan_source'] not in ('online', 'cached', 'unavailable'):
+        raise HTTPException(422, 'Invalid Windows Update source.')
+    if 'error_detail' in observed and (not isinstance(observed['error_detail'], str) or len(observed['error_detail']) > 250):
+        raise HTTPException(422, 'Invalid Windows Update error detail.')

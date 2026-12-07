@@ -1,5 +1,18 @@
 # Revised desktop security checks
 
+## Windows Update automation — v2.1.0
+
+- The Windows Update panel replaces its generic Fix button with update/start-time controls, Open Windows Update, and conditional Restart now. Choose now, after 5/15/30 minutes, or a local date/time. A native confirmation shows the plan and whether automatic restart is approved. Administrator launch under the same Windows account is required for automation; the app does not self-elevate.
+- The worker uses Windows Update Agent to search, download and install applicable software updates from the configured Windows update service. It does not silently accept new EULAs, install optional interactive updates, bypass organization policies, or treat a failed installation as success. Such updates require manual action. Multiple update/reboot cycles may require another check and plan.
+- A Windows task continues the operation while the app is closed, only while the same user remains signed in. A protected, administrator-owned runtime snapshot is verified before registration and cleaned after the worker exits. Changed/uninstalled app executables and missed schedules do not trigger an unexpected late operation. Temporary worker copies need additional disk space. Development previews use fake tasks; install the packaged EXE to automate real updates.
+- Download/installation failures prevent automatic restart. Cancellation during download aborts remaining work; cancellation during installation lets Windows finish safely and suppresses the restart. A 60-second restart warning offers Cancel. Applications are never force-closed. Restart completion is confirmed after a changed boot identity, followed by fresh device checks.
+- Offline queries attempt cached Windows update metadata and independently read the local restart requirement. Cached zero pending updates never proves the device is currently up to date. Already downloaded eligible updates can be installed offline; missing downloads need access to the configured update server.
+- Encrypted SQLite state is shared between the app and worker with transactional claims, revisioned progress, heartbeat/interruption detection, and cancellation markers. Progress syncs through authenticated `/api/helpers/update-workflows` and appears on the website. This reuses the existing job table as telemetry; it never queues remote commands or needs a new schema migration. Legacy scan-and-timed-restart requests are rejected.
+- The API accepts new update fields (`scan_source`, `reboot_required`, `downloaded_count`, `error_detail`). A capability flag avoids sending these fields to an older API and prevents cached data or restart requirements becoming a legacy pass. Progress remains local until the revised backend is deployed.
+- No updates, task registrations or restarts are executed by automated development tests. The real adapter smoke checks only administrator-state parsing; COM download/install operations and task execution need controlled end-to-end acceptance testing on a spare Windows device before broad rollout.
+
+Implementation references: [Windows Update Agent](https://learn.microsoft.com/en-us/windows/win32/wua_sdk/searching--downloading--and-installing-updates), [restart requirement](https://learn.microsoft.com/en-us/windows/win32/api/wuapi/nf-wuapi-isysteminformation-get_rebootrequired), [Task Scheduler settings](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/new-scheduledtasksettingsset), [Windows restart command](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/shutdown).
+
 Installer: `desktop/release/Tinymagiq_revised_exe.exe`.
 Website download copy: `desktop/releases/Tinymagiq_revised_exe.exe`.
 

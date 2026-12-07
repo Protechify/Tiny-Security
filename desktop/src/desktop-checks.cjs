@@ -109,7 +109,15 @@ class DesktopChecks {
         if (this.session !== session) break;
         // Freeze the exact submitted payload, including build version, across retries and upgrades.
         run.payload ||= { client_run_id: run.id, rule_id: run.rule_id, collected_at: run.collected_at,
-          helper_version: helperVersion, results: run.results.map(({ check_id, observed, error_code, checked_at }) => ({ check_id, observed, error_code, checked_at })) };
+          helper_version: helperVersion, results: run.results.map(({ check_id, observed, error_code, checked_at }) => {
+            let wireObserved = observed;
+            if (check_id === 'updates' && !session.config?.capabilities?.windows_update_v1 && observed.scan_source) {
+              // Old API versions cannot validate the new fields. Never turn cached data or a pending restart into a legacy pass.
+              wireObserved = { status: observed.scan_source === 'online' && observed.reboot_required === false ? observed.status : 'unknown',
+                pending_count: observed.pending_count, last_checked_at: observed.last_checked_at };
+            }
+            return { check_id, observed: wireObserved, error_code, checked_at };
+          }) };
         this.store.put(account, run);
         try {
           const receipt = await this.request(session.server, '/helpers/runs', session.credential, run.payload);

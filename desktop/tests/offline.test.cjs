@@ -149,3 +149,27 @@ test('provisional evaluation never passes missing protection evidence', () => {
   assert.equal(evaluateLocal({ observed: { profiles: { Domain: true, Private: false, Public: true } } }, rule).outcome, 'Needs attention');
   assert.equal(evaluateLocal({ observed: {}, error_code: 'permission_denied' }, rule).outcome, 'Could not check');
 });
+
+test('encrypted workflow state is shared transactionally between app and worker connections', t => {
+  const f=fixture(t);
+  f.store.setState('wu-job:test',{revision:1,message:'Private update state'});
+  const worker=new LocalStore(f.filename,f.store.secureStorage);
+  try {
+    worker.updateState('wu-job:test',value=>({...value,revision:value.revision+1}));
+    assert.equal(f.store.getState('wu-job:test').revision,2);
+    assert.equal(f.store.listState('wu-job:').length,1);
+    assert.throws(()=>worker.updateState('wu-job:test',()=>{throw Error('Stop');}),/Stop/);
+    assert.equal(f.store.getState('wu-job:test').revision,2);
+  } finally { worker.close(); }
+  f.store.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  assert.equal(readFileSync(f.filename).includes(Buffer.from('Private update state')),false);
+});
+
+test('older API compatibility does not turn cached updates into a pass',async t=>{
+  const f=fixture(t); f.runner.checkIds=['updates'];
+  f.runner.session.config.checks=[{id:'updates',requirement:{condition:'updates',accepted_sources:['automatic']}}];
+  f.runner.collect=async()=>({check_id:'updates',error_code:'',observed:{status:'up_to_date',pending_count:0,reboot_required:false,scan_source:'cached',last_checked_at:null}});
+  await f.runner.run(); f.network('online'); await f.runner.sync('v2.1');
+  assert.equal(f.calls[0].payload.results[0].observed.status,'unknown');
+  assert.equal('scan_source' in f.calls[0].payload.results[0].observed,false);
+});

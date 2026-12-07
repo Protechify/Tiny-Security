@@ -180,6 +180,12 @@ def evaluate(db, device, check_id, observed, rule, error=''):
             actions.append('Turn on drive protection in BitLocker Drive Encryption.')
         return 'Needs attention', attention_message(issues, actions)
     elif kind == 'updates':
+        if observed.get('reboot_required') is True:
+            return 'Needs attention', 'Windows requires a restart to finish applying updates.\nWhat to do: Save your work, then use Restart now or Schedule restart in the desktop app.'
+        if observed.get('scan_source') in ('cached', 'unavailable'):
+            return 'Verification incomplete', 'Showing last-known or cached update information; new update availability is unverified.\nWhat to do: Connect to Windows Update and check again.'
+        if 'reboot_required' in observed and observed['reboot_required'] is None:
+            return 'Verification incomplete', 'Windows restart requirement could not be verified. Check Windows Update again.'
         if observed.get('status') not in ('up_to_date', 'updates_available'):
             return 'Verification incomplete', 'Windows Update status could not be confirmed.\nWhat to do: Open Settings > Windows Update, select Check for updates, then run this check again.'
         pending = observed.get('pending_count')

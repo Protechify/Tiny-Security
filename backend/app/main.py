@@ -453,26 +453,10 @@ def start_fix(device_id: str, data: FixJobInput, user=Depends(current_user), db=
     return {'id': job.id, 'status': job.status, 'message': 'Fix request queued. The Windows helper will ask for approval before changing settings.'}
 
 
-@app.post('/api/devices/{device_id}/update-schedule')
+@app.post('/api/devices/{device_id}/update-schedule', deprecated=True)
 def schedule_updates(device_id: str, data: UpdateScheduleInput, user=Depends(current_user), db=Depends(get_db)):
-    device = device_for(db, user, device_id)
-    if device.platform != 'windows':
-        raise HTTPException(409, 'Windows Update scheduling is available for Windows devices only.')
-    if data.start_at.tzinfo is None:
-        raise HTTPException(422, 'Choose a date and time with a timezone.')
-    start_at = data.start_at.astimezone(timezone.utc)
-    if start_at < datetime.now(timezone.utc) - timedelta(minutes=1) or start_at > datetime.now(timezone.utc) + timedelta(days=7):
-        raise HTTPException(422, 'Choose a time between now and seven days from now.')
-    pending = db.scalar(select(CheckJob).where(CheckJob.device_id == device.id, CheckJob.status.in_(['pending', 'running']), CheckJob.expires_at > now()))
-    if pending:
-        raise HTTPException(409, 'A check or fix request is already in progress for this device.')
-    job = CheckJob(device_id=device.id, rule_id=current_rules(db, device.org_id).id, job_type='update_schedule',
-                   check_ids=['updates'], job_data={'start_at': stamp(start_at.replace(tzinfo=None)), 'restart_mode': data.restart_mode},
-                   expires_at=now() + timedelta(minutes=30))
-    db.add(job)
-    audit(db, user, 'windows_update_scheduled', device.id)
-    db.commit()
-    return {'id': job.id, 'status': job.status, 'message': 'Windows Update schedule queued for the helper.'}
+    device_for(db, user, device_id)
+    raise HTTPException(409, 'Schedule updates and restarts in the paired desktop app, where the user confirms the plan and installation is verified before restarting.')
 
 
 @app.post('/api/devices/{device_id}/jobs/cancel')
@@ -647,11 +631,43 @@ def desktop_config(device=Depends(helper_device), db=Depends(get_db)):
     rule = current_rules(db, device.org_id)
     device.last_seen = now()
     db.commit()
-    return {'device_id': device.id, 'name': device.name, 'platform': device.platform,
+    return {'device_id': device.id, 'name': device.name, 'platform': device.platform, 'capabilities': {'windows_update_v1': True},
             'rule_id': rule.id, 'rule_version': rule.version,
             'checks': [{'id': key, 'title': DEFINITIONS[key][0], 'instructions': DEFINITIONS[key][1],
                         'requirement': rule.data['platforms'].get(device.platform, {}).get(key)}
                        for key in AUTO_CHECKS.get(device.platform, [])]}
+
+
+@app.post('/api/helpers/update-workflows')
+def report_update_workflow(data: UpdateWorkflowInput, device=Depends(helper_device), db=Depends(get_db)):
+    if device.platform != 'windows':
+        raise HTTPException(422, 'Windows update progress requires a Windows device.')
+    for value in (data.start_at, data.created_at, data.reported_at):
+        if value.tzinfo is None:
+            raise HTTPException(422, 'Update workflow times require a timezone.')
+    created = data.created_at.astimezone(timezone.utc).replace(tzinfo=None)
+    reported = data.reported_at.astimezone(timezone.utc).replace(tzinfo=None)
+    starts = data.start_at.astimezone(timezone.utc).replace(tzinfo=None)
+    if created > now() + timedelta(minutes=2) or reported < created or reported > now() + timedelta(minutes=2) or starts < created - timedelta(minutes=2) or starts > created + timedelta(days=7, minutes=2):
+        raise HTTPException(422, 'Invalid update workflow timestamps.')
+    db.scalar(select(Device).where(Device.id == device.id).with_for_update())
+    job_id = str(data.client_job_id)
+    job = db.get(CheckJob, job_id)
+    if job and (job.device_id != device.id or job.job_type != 'local_update'):
+        raise HTTPException(404, 'Update workflow not found.')
+    payload = data.model_dump(mode='json')
+    if job and (job.job_data or {}).get('revision', 0) >= data.revision:
+        if job.job_data['revision'] == data.revision and job.job_data != payload:
+            raise HTTPException(409, 'This update revision already has different content.')
+        return {'client_job_id': job.id, 'revision': job.job_data['revision']}
+    if not job:
+        job = CheckJob(id=job_id, device_id=device.id, rule_id=current_rules(db, device.org_id).id,
+                       created_at=created, job_type='local_update', check_ids=['updates'], expires_at=starts + timedelta(days=7))
+        db.add(job)
+    job.status, job.progress, job.job_data = data.status, data.message, payload
+    device.last_seen = now()
+    db.commit()
+    return {'client_job_id': job.id, 'revision': data.revision}
 
 
 @app.post('/api/helpers/runs', status_code=201)

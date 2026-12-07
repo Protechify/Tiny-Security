@@ -83,6 +83,20 @@ class DesktopRunInput(SubmitInput):
     rule_id: UUID
 
 
+class UpdateWorkflowInput(Strict):
+    client_job_id: UUID
+    revision: int = Field(ge=1, le=10000000)
+    mode: Literal['update', 'restart']
+    status: Literal['scheduled','searching','checking_restart','downloading','installing','completed','cancelled','failed','manual_action','missed','interrupted','restart_cancelled','waiting_for_restart','restart_warning','restart_requested']
+    start_at: datetime
+    created_at: datetime
+    reported_at: datetime
+    allow_restart: bool
+    percent: int = Field(ge=0, le=100)
+    message: str = Field(default='', max_length=180)
+    cancel_requested: bool = False
+
+
 class ReviewInput(Strict):
     decision: Literal['accepted', 'rejected']
     reason: str = Field(min_length=3, max_length=500)

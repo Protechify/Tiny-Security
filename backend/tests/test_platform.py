@@ -10,7 +10,7 @@ from openpyxl import load_workbook
 from PIL import Image
 from sqlalchemy import select
 from app.main import app
-from app.models import PairingCode, DeviceCredential, CheckRun, Result, LoginChallenge, Session, RuleVersion, Evidence, now
+from app.models import PairingCode, DeviceCredential, CheckRun, Result, LoginChallenge, Session, RuleVersion, Evidence, User, now
 from app.rules import overall, starter_rules
 from helpers.windows.checks import parse, collect
 from helpers.macos.checks import parse as parse_mac
@@ -219,6 +219,17 @@ def test_email_code_signin_single_use_and_invitation(env):
     assert client.get('/api/auth/me').status_code==401
 
 
+def test_email_only_login_skips_code(monkeypatch, env):
+    from app.config import settings
+    monkeypatch.setattr(settings(), 'email_only_login', True)
+    client=TestClient(app)
+    response=client.post('/api/auth/request-code',json={'email':'alex@tinymagiq.com'})
+    assert response.status_code==200
+    assert response.json()['email_only'] is True
+    assert response.json()['user']['role']=='employee'
+    assert client.get('/api/auth/me').status_code==200
+
+
 def test_unknown_email_and_rate_limit(env):
     c=TestClient(app)
     for _ in range(5):assert c.post('/api/auth/request-code',json={'email':'unknown@tinymagiq.com'}).status_code==200
@@ -242,6 +253,18 @@ def test_manager_invites_employee(env):
     assert c.post('/api/invitations',json={'name':'New person','email':'new@tinymagiq.com'}).status_code==201
     assert env['mail'][-1][0]=='new@tinymagiq.com'
     assert c.post('/api/invitations',json={'name':'New person','email':'new@tinymagiq.com'}).status_code==409
+
+
+def test_manager_can_delete_employee_and_access(env):
+    c=env['client']('manager')
+    employee=env['people']['alex']
+    d=device(env, name='Alex laptop')
+    response=c.delete('/api/employees/'+employee.id)
+    assert response.status_code==204
+    assert env['client']('manager').get('/api/employees').json()
+    assert all(row['id']!=employee.id for row in env['client']('manager').get('/api/employees').json())
+    assert c.get('/api/devices/'+d['id']).status_code==404
+    assert env['client']('alex').get('/api/devices').status_code==401
 
 
 @pytest.mark.parametrize('statuses,expected',[

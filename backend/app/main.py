@@ -191,6 +191,41 @@ def employees(offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)
     return [{'id': u.id, 'name': u.name, 'email': u.email, 'role': u.role} for u in users]
 
 
+@app.delete('/api/employees/{employee_id}', status_code=204)
+def delete_employee(employee_id: str, user=Depends(manager), db=Depends(get_db)):
+    employee = db.get(User, employee_id)
+    if not employee or employee.org_id != user.org_id or employee.role != 'employee':
+        raise HTTPException(404, 'Employee not found.')
+    devices = db.scalars(select(Device).where(Device.user_id == employee.id)).all()
+    evidence_paths = []
+    for device in devices:
+        run_ids = select(CheckRun.id).where(CheckRun.device_id == device.id)
+        result_ids = select(Result.id).where(Result.run_id.in_(run_ids))
+        evidence_rows = db.scalars(select(Evidence).where(Evidence.result_id.in_(result_ids))).all()
+        evidence_paths.extend(Path(settings().private_dir) / row.storage_key for row in evidence_rows)
+        db.execute(delete(EvidenceReview).where(EvidenceReview.result_id.in_(result_ids)))
+        db.execute(delete(Evidence).where(Evidence.result_id.in_(result_ids)))
+        db.execute(delete(Result).where(Result.run_id.in_(run_ids)))
+        db.execute(delete(CheckRun).where(CheckRun.device_id == device.id))
+        db.execute(delete(CheckJob).where(CheckJob.device_id == device.id))
+        db.execute(delete(PairingCode).where(PairingCode.device_id == device.id))
+        db.execute(delete(DeviceCredential).where(DeviceCredential.device_id == device.id))
+        db.execute(delete(HelpRequest).where(HelpRequest.device_id == device.id))
+        db.delete(device)
+    db.execute(delete(Session).where(Session.user_id == employee.id))
+    db.execute(delete(LoginChallenge).where(LoginChallenge.user_id == employee.id))
+    db.execute(delete(Invitation).where(Invitation.user_id == employee.id))
+    audit(db, user, 'employee_deleted', employee.id)
+    db.delete(employee)
+    db.commit()
+    for path in evidence_paths:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+    return Response(status_code=204)
+
+
 @app.post('/api/invitations', status_code=201)
 def invite(data: InviteInput, user=Depends(manager), db=Depends(get_db)):
     existing = email_user(db, data.email)

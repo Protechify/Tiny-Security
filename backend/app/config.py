@@ -10,7 +10,9 @@ class Settings(BaseSettings):
     web_origin: str = 'http://localhost:5173'
     api_origin: str = 'https://tinymagiq-api.onrender.com'
     manager_email: str = 'admintinymagiq@gmail.com'
-    email_only_login: bool = False
+    # Temporary workspace mode: email entry creates a session without an OTP.
+    # Restore this to false when email verification is ready for production.
+    email_only_login: bool = True
     smtp_host: str = ''
     smtp_port: int = 1025
     smtp_username: str = ''

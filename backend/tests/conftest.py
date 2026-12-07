@@ -35,6 +35,7 @@ def env(monkeypatch, tmp_path):
     app.dependency_overrides[get_db] = override
     from app.config import settings
     monkeypatch.setattr(settings(), 'private_dir', str(tmp_path / 'private'))
+    monkeypatch.setattr(settings(), 'email_only_login', False)
     mail = []
     monkeypatch.setattr('app.main.send_mail', lambda *args: mail.append(args))
     with factory() as db:

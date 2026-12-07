@@ -1,63 +1,85 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, CheckCircle2, CircleHelp, Download, Link2, LockKeyhole, RefreshCw, ShieldCheck, Unplug } from 'lucide-react';
+import { CheckCircle2, CircleHelp, HardDrive, Link2, LockKeyhole, RefreshCw, ShieldCheck, Unplug } from 'lucide-react';
+
+const TITLES = { defender: 'Antivirus protection', updates: 'Windows updates', firewall: 'Firewall', bitlocker: 'Drive encryption', screen_lock: 'Screen lock', os_version: 'macOS version', filevault: 'FileVault', mac_firewall: 'macOS firewall' };
+const time = value => value ? new Date(value).toLocaleString() : 'Not checked yet';
+const displayOutcome = value => value === 'Verification incomplete' ? 'Could not check' : value === 'Not applicable' ? 'Informational' : value;
 
 function App() {
-  const [platform, setPlatform] = useState('Windows');
-  const [build, setBuild] = useState('');
-  const [server, setServer] = useState('');
+  const [info, setInfo] = useState({ platform: 'Windows', build: '' });
+  const [state, setState] = useState({ paired: false, checks: [], connection: 'Connecting', latest: null });
   const [code, setCode] = useState('');
-  const [paired, setPaired] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState('Open your device page on the website and enter its one-time pairing code. On Windows, run this app as administrator first.');
-  const [events, setEvents] = useState([]);
+  const [error, setError] = useState('');
+  const [remoteStatus, setRemoteStatus] = useState('');
 
   useEffect(() => {
+    let mounted = true;
     const unlisten = window.companion.onUpdate(message => {
-      if (message.type === 'status') { setStatus(message.message); if (message.paired != null) setPaired(message.paired); }
-      if (message.type === 'event') setEvents(old => [message.message, ...old].slice(0, 8));
+      if (message.type === 'state') setState(message.state);
+      if (message.type === 'status') setRemoteStatus(message.message);
     });
-    window.companion.getInfo().then(info => { setPlatform(info.platform); setBuild(info.build || ''); return window.companion.getStatus(); }).then(result => {
-      setPaired(result.paired); if (result.paired) { setServer(result.server); setStatus(`Connected to ${new URL(result.server).host}. Waiting for a check request from the website.`); }
-    }).catch(error => setStatus(error.message));
-    return unlisten;
+    Promise.all([window.companion.getInfo(), window.companion.getStatus()]).then(([details, status]) => {
+      if (mounted) { setInfo(details); setState(status); }
+    }).catch(problem => { if (mounted) setError(problem.message); });
+    const online = () => window.companion.networkOnline().catch(() => {});
+    window.addEventListener('online', online);
+    return () => { mounted = false; unlisten(); window.removeEventListener('online', online); };
   }, []);
 
   async function pair(event) {
-    event.preventDefault(); setBusy(true);
-    try { const result = await window.companion.pair({ code }); setServer(result.server); setCode(''); setPaired(true); setStatus(`Paired with ${new URL(result.server).host}. Ready for checks from the website.`); }
-    catch (error) { setStatus(error.message); }
+    event.preventDefault(); setBusy(true); setError('');
+    try { await window.companion.pair({ code }); setCode(''); setState(await window.companion.getStatus()); }
+    catch (problem) { setError(problem.message); }
     finally { setBusy(false); }
   }
   async function unpair() {
-    if (!window.confirm('Unpair this device? It will need a new code before sending results.')) return;
-    setBusy(true); try { await window.companion.unpair(); setPaired(false); setStatus('Unpaired. Create a new code on the website to reconnect.'); }
-    catch (error) { setStatus(error.message); } finally { setBusy(false); }
+    if (!window.confirm('Unpair this device? Saved results stay on this computer and can upload only after pairing this same device again.')) return;
+    setBusy(true); setError('');
+    try { await window.companion.unpair(); setState(await window.companion.getStatus()); }
+    catch (problem) { setError(problem.message); }
+    finally { setBusy(false); }
+  }
+  async function check() {
+    setBusy(true); setError('');
+    try { await window.companion.checkDevice(); }
+    catch (problem) { setError(problem.message); }
+    finally { setBusy(false); }
   }
 
+  const latest = state.latest;
+  const results = state.busy ? state.progress?.results || [] : latest?.results || [];
+  const locked = busy || state.busy || state.remoteBusy || state.syncing;
+  const upload = state.syncing ? 'Uploading saved results…' : latest?.status === 'synced' ? 'Synced ✓ — website confirmed receipt' : latest?.status === 'blocked' ? 'Upload needs attention — results remain saved' : latest?.status === 'pending' ? 'Pending upload — retries automatically while this app is open' : latest?.status === 'interrupted' ? 'Previous check was interrupted. Run a new check.' : 'No completed results yet';
+
   return <main className="shell">
-    <header className="brand"><span className="mark"><ShieldCheck size={26}/></span><span><strong>TinyMagiq</strong><small>SECURITY CHECK</small></span><span className="platform">{platform} desktop<small>{build}</small></span></header>
-    <section className="intro"><span className="eyebrow">DEVICE COMPANION</span><h1>Clear checks.<br/>On this device.</h1><p>Read-only security checks, started by you and reported to your TinyMagiq workspace.</p></section>
-    <section className="card">
-      {paired ? <>
-        <div className="connection"><span className="dot"/><strong>Paired and ready</strong></div>
-        <p className="status">{status}</p>
-        <div className="activity"><Activity size={18}/><span>The website sends a check request. This app runs only approved checks while it is open.</span></div>
-        {events.length > 0 && <div className="events" aria-live="polite">{events.map((item, index) => <div className="event" key={index}><CheckCircle2 size={15}/>{item}</div>)}</div>}
-        <button className="secondary" disabled={busy} onClick={unpair}><Unplug size={17}/>Unpair this device</button>
-      </> : <>
-        <div className="connection"><Link2 size={18}/><strong>Pair this device</strong></div>
-        <form onSubmit={pair}>
-          <label>6-character one-time pairing code<input value={code} onChange={event => setCode(event.target.value.replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 6))} maxLength={6} autoCapitalize="characters" spellCheck="false" placeholder="A7K2P9" required /></label>
-          <button className="primary" disabled={busy}>{busy ? <RefreshCw className="spin" size={17}/> : <LockKeyhole size={17}/>}Pair this device</button>
-        </form>
-        <p className="status" aria-live="polite">{status}</p>
-        {platform === 'Windows' && <p className="status">For checks that need elevated Windows permissions, close this app and relaunch it with <strong>Run as administrator</strong>. Use the same Windows account as the employee.</p>}
-      </>}
-    </section>
-    <section className="privacy"><ShieldCheck size={19}/><p><strong>Only the checks shown on your device page.</strong><br/>No files, passwords, messages, or background monitoring. Permission errors are reported as incomplete.</p></section>
-    <footer>Device-reported results are evidence, not proof that a device has no vulnerabilities.</footer>
+    <header className="brand"><span className="mark"><ShieldCheck size={26}/></span><span><strong>TinyMagiq</strong><small>SECURITY CHECK</small></span><span className="platform">{info.platform} desktop<small>{info.build}</small></span></header>
+    <section className="intro"><span className="eyebrow">DEVICE COMPANION</span><h1>Your device,<br/>checked.</h1><p>Check security settings, save results on this computer, and upload automatically when connected.</p></section>
+    {(error || state.problem) && <p className="error" role="alert">{error || state.problem}</p>}
+    {!state.paired && <section className="card">
+      <div className="connection"><Link2 size={18}/><strong>Pair this device</strong></div>
+      <p className="status">Open your device on the website and create a one-time pairing code. Pairing needs a connection.</p>
+      <form onSubmit={pair}><label>6-character pairing code<input value={code} onChange={event => setCode(event.target.value.replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 6))} maxLength={6} autoCapitalize="characters" spellCheck="false" placeholder="A7K2P9" required/></label><button className="primary" disabled={busy}>{busy ? <RefreshCw className="spin" size={17}/> : <LockKeyhole size={17}/>}Pair this device</button></form>
+    </section>}
+    {(state.paired || latest) && <section className="card device-card">
+      <div className="device-heading"><div><strong>{state.name}</strong><p className="status">Website: {state.connection}</p></div><span className={`connection-label ${state.connection === 'Connected' ? 'connected' : ''}`}>{state.paired ? 'Paired' : 'Pair again'}</span></div>
+      <div className="check-list" aria-live="polite">{state.checks.map(check => {
+        const result = results.find(item => item.check_id === check.id);
+        const checking = state.busy && state.progress?.id === check.id;
+        const outcome = checking ? 'Checking…' : result ? displayOutcome(result.outcome) : state.busy ? 'Waiting' : 'Ready';
+        return <article className="check-row" key={check.id}><div className="check-top"><strong>{check.title || TITLES[check.id]}</strong><span className={`result-label ${outcome === 'Passed' ? 'passed' : outcome === 'Needs attention' ? 'attention' : ''}`}>{checking ? <RefreshCw className="spin" size={14}/> : outcome === 'Passed' ? <CheckCircle2 size={14}/> : <CircleHelp size={14}/>} {outcome}</span></div>{result && <p>{result.explanation}</p>}{!result && <p>{check.requirement?.required ? 'Required by company policy' : check.requirement ? 'Included in company policy' : 'Informational check'}</p>}</article>;
+      })}</div>
+      {state.remoteBusy && <p className="status" role="status">{remoteStatus || 'Communicating with the website…'}</p>}
+      <div className="local-summary" aria-live="polite"><HardDrive size={19}/><div><strong>{latest ? latest.status === 'collecting' ? 'Saving check progress on this computer' : 'Results saved on this computer' : 'Results will be saved on this computer first'}</strong><p>Last checked: {time(latest?.collected_at)}</p><p>{upload}</p>{latest?.received_at && <p>Uploaded: {time(latest.received_at)}</p>}{state.pending > 0 && <p>{state.pending} saved report(s) waiting for upload.</p>}{latest?.status === 'blocked' && <p>{latest.error}</p>}</div></div>
+      <div className="check-action"><button className="primary" disabled={locked || !state.paired || !state.policyReady} onClick={check}>{state.busy ? <RefreshCw className="spin" size={18}/> : <ShieldCheck size={18}/>} {state.busy ? `Checking ${(state.progress?.completed || 0) + 1} of ${state.checks.length}…` : latest ? 'Check device again' : 'Check device'}</button></div>
+      {!state.policyReady && <p className="status">Connect once to download the company policy before running offline checks.</p>}
+      {latest && latest.status !== 'synced' && <p className="status">Local evaluation uses cached company rules{latest.rule_version ? ` v${latest.rule_version}` : ''}. Website validation is pending.</p>}
+      {state.paired && <button className="secondary" disabled={locked} onClick={unpair}><Unplug size={16}/>Unpair this device</button>}
+    </section>}
+    <section className="privacy"><ShieldCheck size={19}/><p><strong>Security settings and check results only.</strong><br/>Personal files, passwords and messages are not collected. Permission failures remain incomplete. Some checks, such as Windows Update, may need internet access.</p></section>
+    {info.platform === 'Windows' && <p className="status">For checks that need higher permissions, reopen this app using <strong>Run as administrator</strong> under the same employee Windows account.</p>}
+    <footer>Uploads run while this app is open and resume automatically after reopening.<br/>Check results are device-reported evidence, not proof that a device has no vulnerabilities.</footer>
   </main>;
 }
-
 createRoot(document.getElementById('root')).render(<App/>);

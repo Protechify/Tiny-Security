@@ -115,7 +115,7 @@ def result_dict(db, result):
 def device_view(db, device):
     current = current_rules(db, device.org_id)
     rules = current.data['platforms'].get(device.platform, {})
-    rows = db.execute(select(Result, CheckRun).join(CheckRun, Result.run_id == CheckRun.id).where(CheckRun.device_id == device.id).order_by(CheckRun.created_at.desc(), Result.created_at.desc())).all()
+    rows = db.execute(select(Result, CheckRun).join(CheckRun, Result.run_id == CheckRun.id).where(CheckRun.device_id == device.id).order_by(CheckRun.collected_at.desc(), CheckRun.created_at.desc(), Result.created_at.desc())).all()
     latest = {}
     for result, run in rows:
         latest.setdefault(result.check_id, (result, run))

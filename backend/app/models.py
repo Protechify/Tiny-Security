@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from uuid import uuid4
-from sqlalchemy import String, DateTime, JSON, ForeignKey, Integer, UniqueConstraint
+from sqlalchemy import String, Text, DateTime, JSON, ForeignKey, Integer, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base
 
@@ -119,6 +119,9 @@ class CheckRun(Identity, Base):
     rule_id: Mapped[str] = mapped_column(ForeignKey('rule_versions.id'))
     helper_version: Mapped[str] = mapped_column(String(40))
     collected_at: Mapped[datetime] = mapped_column(DateTime)
+    client_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    payload_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    __table_args__ = (UniqueConstraint('device_id', 'client_run_id', name='uq_device_client_run'),)
 
 
 class Result(Identity, Base):
@@ -130,7 +133,7 @@ class Result(Identity, Base):
     source: Mapped[str] = mapped_column(String(40))
     review_status: Mapped[str] = mapped_column(String(20), default='not_required')
     error_code: Mapped[str] = mapped_column(String(60), default='')
-    explanation: Mapped[str] = mapped_column(String(500), default='')
+    explanation: Mapped[str] = mapped_column(Text, default='')
 
 
 class Evidence(Identity, Base):

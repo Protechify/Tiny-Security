@@ -4,6 +4,7 @@ import secrets
 import smtplib
 import ipaddress
 import logging
+import hashlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from fastapi import FastAPI, Depends, HTTPException, Request, Response, UploadFile, File, Form, Query, Body
@@ -264,18 +265,26 @@ def delete_device(device_id: str, user=Depends(current_user), db=Depends(get_db)
 
 
 @app.get('/api/downloads/{platform}')
-def download_helper(platform: str, user=Depends(current_user)):
+def download_helper(platform: str, release: str | None = Query(default=None), user=Depends(current_user)):
     if platform == 'windows':
-        if settings().windows_helper_url:
-            return RedirectResponse(settings().windows_helper_url, status_code=307)
         repo_root = Path(__file__).resolve().parents[2]
-        preferred = repo_root / 'desktop/releases/Orginal_Version.exe'
-        executable = preferred if preferred.is_file() and preferred.stat().st_size > 1_000_000 else Path(settings().windows_helper_exe)
+        if release is not None and release != 'revised-2.0.0':
+            raise HTTPException(422, 'Unknown Windows installer release.')
+        if release == 'revised-2.0.0':
+            # A revised button must never fall back to an old file or redirect.
+            executable = repo_root / 'desktop/releases/Tinymagiq_revised_exe.exe'
+        else:
+            if settings().windows_helper_url:
+                return RedirectResponse(settings().windows_helper_url, status_code=307, headers={'Cache-Control': 'private, no-store'})
+            executable = Path(settings().windows_helper_exe)
         if not executable.is_absolute():
             executable = repo_root / executable
         if not executable.is_file():
-            raise HTTPException(503, 'The Windows helper executable has not been built for this server yet.')
-        return FileResponse(executable, media_type='application/vnd.microsoft.portable-executable', filename='Orginal_Version.exe')
+            raise HTTPException(503, 'The requested Windows installer is not available on this server. Deploy Tinymagiq_revised_exe.exe for the revised download.')
+        headers = {'Cache-Control': 'private, no-store'}
+        if release:
+            headers['X-TinyMagiq-Release'] = release
+        return FileResponse(executable, media_type='application/vnd.microsoft.portable-executable', filename=executable.name, headers=headers)
     if platform == 'macos':
         disk_image = Path(settings().macos_helper_dmg)
         if not disk_image.is_absolute():
@@ -633,11 +642,87 @@ def helper_job_failure(job_id: str, device=Depends(helper_device), db=Depends(ge
     return {'message': 'Check failure recorded.'}
 
 
+@app.get('/api/helpers/config')
+def desktop_config(device=Depends(helper_device), db=Depends(get_db)):
+    rule = current_rules(db, device.org_id)
+    device.last_seen = now()
+    db.commit()
+    return {'device_id': device.id, 'name': device.name, 'platform': device.platform,
+            'rule_id': rule.id, 'rule_version': rule.version,
+            'checks': [{'id': key, 'title': DEFINITIONS[key][0], 'instructions': DEFINITIONS[key][1],
+                        'requirement': rule.data['platforms'].get(device.platform, {}).get(key)}
+                       for key in AUTO_CHECKS.get(device.platform, [])]}
+
+
+@app.post('/api/helpers/runs', status_code=201)
+def desktop_run(data: DesktopRunInput, device=Depends(helper_device), db=Depends(get_db)):
+    # Serialize submissions for this device; retries use the same client UUID.
+    db.scalar(select(Device).where(Device.id == device.id).with_for_update())
+    client_id = str(data.client_run_id)
+    payload_hash = hashlib.sha256(json.dumps(data.model_dump(mode='json'), sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    existing = db.scalar(select(CheckRun).where(CheckRun.device_id == device.id, CheckRun.client_run_id == client_id))
+    if existing:
+        if existing.payload_hash != payload_hash:
+            raise HTTPException(409, 'This check ID was already used for different results.')
+        return desktop_run_receipt(db, existing)
+    if device.platform not in ('windows', 'macos'):
+        raise HTTPException(422, 'Desktop runs require a Windows or macOS device.')
+    rule = db.get(RuleVersion, str(data.rule_id))
+    if not rule or rule.org_id != device.org_id:
+        raise HTTPException(422, 'The cached company policy does not belong to this device.')
+    ids = [r.check_id for r in data.results]
+    if len(set(ids)) != len(ids) or set(ids) != set(AUTO_CHECKS[device.platform]):
+        raise HTTPException(422, 'Submit every supported desktop check, including errors.')
+    if data.collected_at.tzinfo is None:
+        raise HTTPException(422, 'Collection time must include a timezone.')
+    collected = data.collected_at.astimezone(timezone.utc).replace(tzinfo=None)
+    if collected < rule.created_at - timedelta(minutes=2) or collected > now() + timedelta(minutes=2):
+        raise HTTPException(422, 'Invalid collection time. Check the device clock.')
+    prepared = []
+    for result in data.results:
+        check_time = result.checked_at or data.collected_at
+        if check_time.tzinfo is None:
+            raise HTTPException(422, 'Each check time must include a timezone.')
+        checked = check_time.astimezone(timezone.utc).replace(tzinfo=None)
+        if checked < collected - timedelta(minutes=2) or checked > min(collected + timedelta(minutes=30), now() + timedelta(minutes=2)):
+            raise HTTPException(422, 'Check time falls outside this run.')
+        observed = normalize_windows_dates(dict(result.observed))
+        observed['checked_at'] = stamp(checked)
+        validate_observed(result.check_id, observed)
+        requirement = rule.data['platforms'].get(device.platform, {}).get(result.check_id)
+        outcome, explanation = evaluate(db, device, result.check_id, observed, requirement, result.error_code) if requirement else (
+            ('Verification incomplete', 'Could not collect this informational value.') if result.error_code else
+            ('Not applicable', 'Informational collection; this check is not required by this rule version.'))
+        prepared.append((result, observed, outcome, add_result_timing(explanation, result.check_id, observed)))
+    run = CheckRun(device_id=device.id, rule_id=rule.id, helper_version=data.helper_version[:40],
+                   collected_at=collected, client_run_id=client_id, payload_hash=payload_hash)
+    db.add(run)
+    db.flush()
+    for result, observed, outcome, explanation in prepared:
+        saved = Result(run_id=run.id, check_id=result.check_id, observed=observed, outcome=outcome,
+                       source='automatic', error_code=result.error_code, explanation=explanation)
+        db.add(saved)
+        db.flush()
+        if device.platform == 'windows':
+            save_windows_receipt(db, device, result, saved, observed, outcome)
+    device.last_seen = now()
+    db.commit()
+    return desktop_run_receipt(db, run)
+
+
+def desktop_run_receipt(db, run):
+    return {'client_run_id': run.client_run_id, 'run_id': run.id, 'device_id': run.device_id,
+            'received_at': stamp(run.created_at), 'rule_version': db.get(RuleVersion, run.rule_id).version,
+            'results': [{'check_id': r.check_id, 'outcome': r.outcome, 'explanation': r.explanation}
+                        for r in db.scalars(select(Result).where(Result.run_id == run.id))]}
+
+
 @app.get('/api/devices/{device_id}/history')
 def history(device_id: str, offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100), user=Depends(current_user), db=Depends(get_db)):
     device_for(db, user, device_id)
     runs = db.scalars(select(CheckRun).where(CheckRun.device_id == device_id).order_by(CheckRun.created_at.desc()).offset(offset).limit(limit)).all()
     return [{'id': r.id, 'collected_at': stamp(r.collected_at), 'received_at': stamp(r.created_at),
+             'client_run_id': r.client_run_id, 'rule_version': db.get(RuleVersion, r.rule_id).version,
              'results': [result_dict(db, v) for v in db.scalars(select(Result).where(Result.run_id == r.id))]} for r in runs]
 
 

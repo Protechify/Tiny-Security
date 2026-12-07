@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Literal
+from uuid import UUID
 from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator
 from .rules import PLATFORMS, DEFINITIONS, PLATFORM_CHECKS, AUTO_CHECKS
 
@@ -75,6 +76,11 @@ class SubmitInput(Strict):
     collected_at: datetime
     helper_version: str = Field(min_length=1, max_length=100)
     results: list[Observation] = Field(min_length=1, max_length=20)
+
+
+class DesktopRunInput(SubmitInput):
+    client_run_id: UUID
+    rule_id: UUID
 
 
 class ReviewInput(Strict):

@@ -1,5 +1,7 @@
 ﻿# TinyMagiq Security Check
 
+The revised installer is **Tinymagiq_revised_exe.exe**. It adds a desktop **Check device** button, encrypted offline results and automatic upload. See [revised desktop behavior and deployment](docs/REVISED_DESKTOP.md); deploy its backend migration before distributing the new app.
+
 A React/Vite + FastAPI + PostgreSQL prototype for a small team. Employees use invited email addresses; managers have separately assigned access, with `admin@tinymagiq.com` as the suggested initial manager. Sign-in uses emailed single-use codes, not passwords. An email name does not grant privileges.
 
 ## How the helper actually works
@@ -64,7 +66,7 @@ npm install
 npm run dist:win
 ```
 
-Copy `desktop/release/TinyMagiqSecurityCheck-Setup.exe` to `desktop/releases/TinyMagiqSecurityCheck-Setup.exe`. The website serves this installer from the device setup page. The same-PC local site address is `http://localhost:5173`; another computer needs a reachable HTTPS site. The Mac desktop app must be built on a Mac or macOS build service; see [desktop setup](desktop/README.md). API documentation is at `http://localhost:8000/docs`.
+Copy `desktop/release/Tinymagiq_revised_exe.exe` to `desktop/releases/Tinymagiq_revised_exe.exe`. The website serves this installer from the device setup page. The same-PC local site address is `http://localhost:5173`; another computer needs a reachable HTTPS site. The Mac desktop app must be built on a Mac or macOS build service; see [desktop setup](desktop/README.md). API documentation is at `http://localhost:8000/docs`.
 
 Email login is paused for now and will be implemented later. Local email-only access is available only in development mode, only from the same computer, and should never be exposed to a network. Production must use authenticated SMTP, `ENVIRONMENT=production`, and an HTTPS `WEB_ORIGIN`.
 

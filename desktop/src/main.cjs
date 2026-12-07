@@ -2,8 +2,10 @@ const { app, BrowserWindow, ipcMain, safeStorage, shell } = require('electron');
 const { execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { LocalStore } = require('./local-store.cjs');
+const { DesktopChecks } = require('./desktop-checks.cjs');
 
-const HELPER_BUILD = 'win-5checks-1.5.0-hosted-api';
+const HELPER_BUILD = 'desktop-offline-2.0.0';
 const HOSTED_API_ORIGIN = 'https://tinymagiq-api.onrender.com';
 const CHECKS = process.platform === 'win32' ? ['defender', 'updates', 'firewall', 'bitlocker', 'screen_lock'] : ['os_version', 'filevault', 'mac_firewall'];
 const FIXABLE = new Set(['defender', 'firewall', 'bitlocker', 'screen_lock']);
@@ -14,6 +16,9 @@ let polling = false;
 let pollTimer;
 let lastProblem = '';
 let activeJobId = '';
+let localStore;
+let desktopChecks;
+let ticking = false;
 
 function appRoot() { return app.getPath('userData'); }
 function credentialPath() { return path.join(appRoot(), 'device-credential.bin'); }
@@ -37,7 +42,7 @@ async function request(origin, endpoint, credential, body) {
   const headers = { Accept: 'application/json', 'User-Agent': 'TinyMagiq-Electron/1.0.0' };
   if (credential) headers.Authorization = `Bearer ${credential}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const response = await fetch(`${origin}/api${endpoint}`, { method: body === undefined ? 'GET' : 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual', signal: AbortSignal.timeout(60000) });
+  const response = await fetch(`${origin}/api${endpoint}`, { method: body === undefined ? 'GET' : 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual', signal: AbortSignal.timeout(body === undefined ? 5000 : 20000) });
   const payload = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) {
     const detail = Array.isArray(payload?.detail)
@@ -167,7 +172,7 @@ async function scheduleWindowsUpdate(data) {
 
 async function collectWindows(checkId) {
   const scripts = {
-    defender: 'Get-MpComputerStatus | Select-Object AntivirusEnabled,AMServiceEnabled,RealTimeProtectionEnabled,AntivirusSignatureAge,AntivirusSignatureLastUpdated,QuickScanAge,QuickScanEndTime,FullScanAge,FullScanEndTime | ConvertTo-Json -Compress',
+     defender: 'Get-MpComputerStatus | Select-Object AntivirusEnabled,AMServiceEnabled,RealTimeProtectionEnabled,AntivirusSignatureAge,AntivirusSignatureLastUpdated,QuickScanAge,QuickScanEndTime,FullScanAge,FullScanEndTime | ConvertTo-Json -Compress',
     firewall: 'Get-NetFirewallProfile | Select-Object Name,@{Name="Enabled";Expression={[bool]$_.Enabled}} | ConvertTo-Json -Compress',
     bitlocker: 'Get-BitLockerVolume -MountPoint $env:SystemDrive | Select-Object @{Name="VolumeStatus";Expression={$_.VolumeStatus.ToString()}},@{Name="ProtectionStatus";Expression={$_.ProtectionStatus.ToString()}},EncryptionPercentage | ConvertTo-Json -Compress',
     updates: '$session=New-Object -ComObject Microsoft.Update.Session; $searcher=$session.CreateUpdateSearcher(); $found=$searcher.Search("IsInstalled=0 and IsHidden=0 and Type=\'Software\'"); $last=$null; try { $candidate=$searcher.LastSearchSuccessDate; if($candidate){$last=([datetime]$candidate).ToUniversalTime().ToString(\'o\')} } catch {}; if(-not $last){ try { $raw=(Get-ItemProperty -Path \'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\Results\\Detect\' -Name LastSuccessTime -ErrorAction Stop).LastSuccessTime; if($raw){$last=([datetime]::Parse($raw)).ToUniversalTime().ToString(\'o\')} } catch {} }; if(-not $last){ try { $raw=(Get-ItemProperty -Path \'HKLM:\\SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings\' -Name LastUpdateCheckTime -ErrorAction Stop).LastUpdateCheckTime; if($raw){$last=([datetime]::FromFileTimeUtc([int64]$raw)).ToString(\'o\')} } catch {} }; [PSCustomObject]@{Status=$(if($found.Updates.Count -gt 0){\'updates_available\'}else{\'up_to_date\'}); PendingCount=$found.Updates.Count; LastCheckedAt=$last} | ConvertTo-Json -Compress',
@@ -238,8 +243,9 @@ async function runCheck(checkId) {
   return { check_id: checkId, observed: result.observed || result, error_code: result.error_code || '' };
 }
 async function pollOnce() {
-  if (!credentials || polling) return;
+  if (!credentials || polling || desktopChecks?.busy || desktopChecks?.syncing) return;
   polling = true;
+  publishDesktopState();
   try {
     const response = await request(credentials.server, '/helpers/jobs/next', credentials.credential);
     const job = response.job;
@@ -298,12 +304,27 @@ async function pollOnce() {
       try { await request(credentials.server, `/helpers/jobs/${activeJobId}/failure`, credentials.credential, {}); } catch {}
     }
     activeJobId = '';
-    if (error.status === 401) { credentials = null; try { fs.unlinkSync(credentialPath()); } catch {} lastProblem = 'Helper access was revoked. Pair this device again.'; send('status', lastProblem, false); }
+    if (error.status === 401) { desktopChecks.handleError(error, desktopChecks.session); lastProblem = 'Helper access was revoked. Pair this device again.'; send('status', lastProblem, false); }
     else if (cancelled) { lastProblem = 'Check cancelled by the manager. No results were submitted.'; send('event', lastProblem); send('status', lastProblem, Boolean(credentials)); }
-    else { lastProblem = `Check did not finish: ${error.message}. Open the website and retry.`; send('event', lastProblem); send('status', lastProblem, Boolean(credentials)); }
-  } finally { polling = false; }
+    else { desktopChecks.handleError(error, desktopChecks.session); lastProblem = `Website request did not finish: ${error.message}. Local checks remain available.`; send('event', lastProblem); send('status', lastProblem, Boolean(credentials)); }
+  } finally { polling = false; publishDesktopState(); }
 }
-function beginPolling() { if (pollTimer) clearInterval(pollTimer); pollOnce(); pollTimer = setInterval(pollOnce, 5000); }
+function publishDesktopState() {
+  if (desktopChecks && win && !win.isDestroyed()) win.webContents.send('companion:update', { type: 'state', state: { ...desktopChecks.snapshot(), remoteBusy: polling } });
+}
+async function tick() {
+  if (ticking || !desktopChecks || desktopChecks.busy || polling) return;
+  ticking = true;
+  try {
+    await desktopChecks.refreshConfig();
+    await desktopChecks.sync(HELPER_BUILD);
+    if (desktopChecks.connection === 'Connected') await pollOnce();
+  } catch (error) {
+    lastProblem = `Local results need attention: ${error.message}`;
+    send('status', lastProblem, Boolean(credentials));
+  } finally { ticking = false; }
+}
+function beginPolling() { if (pollTimer) clearInterval(pollTimer); void tick(); pollTimer = setInterval(() => void tick(), 5000); }
 
 function validSender(event) {
   const url = event.senderFrame?.url || '';
@@ -313,20 +334,38 @@ function validSender(event) {
 function handle(channel, callback) { ipcMain.handle(channel, (event, ...args) => { if (!validSender(event)) throw new Error('Rejected an untrusted app request.'); return callback(...args); }); }
 
 handle('companion:get-info', () => ({ platform: process.platform === 'win32' ? 'Windows' : 'macOS', build: HELPER_BUILD }));
-handle('companion:get-status', () => ({ paired: Boolean(credentials), server: credentials?.server || '' }));
+handle('companion:get-status', () => ({ ...desktopChecks.snapshot(), remoteBusy: polling }));
+handle('companion:check', async () => {
+  if (polling) throw new Error('A website-requested check is running. Wait for it to finish.');
+  const result = await desktopChecks.run();
+  void tick();
+  return result;
+});
+handle('companion:network-online', () => {
+  if (desktopChecks.account) for (const run of localStore.list(desktopChecks.account)) {
+    if (run.status === 'pending') { run.next_attempt = 0; localStore.put(desktopChecks.account, run); }
+  }
+  desktopChecks.lastRefresh = 0;
+  void tick();
+});
 handle('companion:pair', async input => {
+  if (desktopChecks.busy || desktopChecks.syncing || polling || desktopChecks.refreshing) throw new Error('Wait for the current operation to finish before pairing.');
   if (!input || typeof input.code !== 'string') throw new Error('Enter the current one-time pairing code from the device page.');
   const { server, code } = decodePairingCode(input.code.replace(/\s/g, ''));
   const platform = process.platform === 'win32' ? 'windows' : 'macos';
   const paired = await request(server, '/helpers/pair', null, { code, platform });
-  const value = { server, credential: paired.credential };
+  const value = { server, credential: paired.credential, device_id: paired.device_id, name: paired.name };
   try { saveCredential(value); } catch (error) { await request(server, '/helpers/unpair', paired.credential, {}); throw error; }
   credentials = value;
+  desktopChecks.setSession(value);
+  await desktopChecks.refreshConfig(true);
   beginPolling(); return { server };
 });
 handle('companion:unpair', async () => {
+  if (desktopChecks.busy || desktopChecks.syncing || polling || desktopChecks.refreshing) throw new Error('Wait for the current operation to finish before unpairing.');
   if (credentials) await request(credentials.server, '/helpers/unpair', credentials.credential, {});
   credentials = null; if (pollTimer) clearInterval(pollTimer); pollTimer = null;
+  desktopChecks.setSession(null);
   try { fs.unlinkSync(credentialPath()); } catch {}
 });
 
@@ -348,8 +387,23 @@ function disableAutoStart() {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
-  app.whenReady().then(() => { disableAutoStart(); credentials = loadCredential(); openWindow(); if (credentials) beginPolling(); });
+  app.whenReady().then(() => {
+    disableAutoStart();
+    fs.mkdirSync(appRoot(), { recursive: true });
+    localStore = new LocalStore(path.join(appRoot(), 'security-results.db'), safeStorage);
+    desktopChecks = new DesktopChecks({ store: localStore, request, collect: runCheck, checkIds: CHECKS,
+      emit: () => publishDesktopState(),
+      saveSession: value => { saveCredential(value); credentials = value; },
+      revoked: () => { credentials = null; try { fs.unlinkSync(credentialPath()); } catch {} },
+    });
+    credentials = loadCredential(); desktopChecks.setSession(credentials);
+    openWindow(); if (credentials) beginPolling();
+  }).catch(error => {
+    require('electron').dialog.showErrorBox('TinyMagiq could not open local storage', `${error.message}\nSaved results were not deleted. Ask IT to check secure storage and disk access.`);
+    app.quit();
+  });
   app.on('activate', () => { if (!win) openWindow(); if (credentials) beginPolling(); });
   app.on('window-all-closed', () => { app.quit(); });
   app.on('before-quit', () => { if (pollTimer) clearInterval(pollTimer); });
+  app.on('will-quit', () => { localStore?.close(); });
 }

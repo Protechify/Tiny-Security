@@ -413,8 +413,8 @@ else {
       revoked: () => { credentials = null; try { fs.unlinkSync(credentialPath()); } catch {} },
     });
     desktopActions = new DesktopActions({ runner: desktopChecks, applyFix: fixWindows,
-      openSettings: uri => shell.openExternal(uri), remoteBusy: () => polling, emit: publishDesktopState,
-      recheck: false,
+      openSettings: uri => shell.openExternal(uri), remoteBusy: () => Boolean(activeJobId), emit: publishDesktopState,
+      recheck: true,
       confirm: async action => {
         const choice = await require('electron').dialog.showMessageBox(win, { type: 'question',
           buttons: ['Cancel', 'Fix setting'], defaultId: 0, cancelId: 0,

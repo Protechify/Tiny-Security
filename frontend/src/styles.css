@@ -11,3 +11,4 @@
 .dev-access{display:grid;gap:12px;margin:24px 0}.dev-access .button{width:100%}.dev-badge{color:#846c43;font-weight:700;letter-spacing:.4px}
 .check-explanation{white-space:pre-line;color:#526b5e}.check-explanation p{margin:0}.check-explanation .check-next-step{margin-top:8px;color:#405d4d}.check-next-step strong{color:#254c3e}
 .device-groups .device-card-header .checkbox{display:none}
+ .brand-logo{width:42px;height:46px;object-fit:contain;object-position:center;border-radius:8px}.brand-mark{display:none}

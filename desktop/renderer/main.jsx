@@ -73,7 +73,7 @@ function App() {
   const upload = state.syncing ? 'Uploading saved results…' : latest?.status === 'synced' ? 'Synced ✓ — website confirmed receipt' : latest?.status === 'blocked' ? 'Upload needs attention — results remain saved' : latest?.status === 'pending' ? 'Pending upload — retries automatically while this app is open' : latest?.status === 'interrupted' ? 'Previous check was interrupted. Run a new check.' : 'No completed results yet';
 
   return <main className="shell">
-    <header className="brand"><span className="mark"><ShieldCheck size={26}/></span><span><strong>TinyMagiq</strong><small>SECURITY CHECK</small></span><span className="platform">{info.platform} desktop<small>{info.build}</small></span></header>
+    <header className="brand"><img className="brand-logo" src="tinymagiq_logo.png" alt="TinyMagiq"/><span><strong>TinyMagiq</strong><small>SECURITY CHECK</small></span><span className="platform">{info.platform} desktop<small>{info.build}</small></span></header>
     <section className="intro"><span className="eyebrow">DEVICE COMPANION</span><h1>Your device,<br/>checked.</h1><p>Check security settings, save results on this computer, and upload automatically when connected.</p></section>
     {(error || state.problem) && <p className="error" role="alert">{error || state.problem}</p>}
     {actionMessage && <p className="action-message" role="status">{actionMessage}</p>}

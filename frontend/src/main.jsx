@@ -77,7 +77,7 @@ function displayText(value){
 function Button({children,secondary=false,...props}){const content=React.Children.map(children,child=>typeof child==='string'?displayText(child):child);if(React.Children.toArray(children).some(child=>child==='Schedule update'))return null;return <button className={secondary?'button secondary':'button'} {...props}>{content}</button>}
 function Field({label,children}){return <label className="field"><span>{label}</span>{children}</label>}
 function Modal({title,onClose,children}){useEffect(()=>{const onKey=e=>{if(e.key==='Escape')onClose()};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[onClose]);return <div className="modal-backdrop" onClick={e=>{if(e.target===e.currentTarget)onClose()}}><section className="modal" role="dialog" aria-modal="true" aria-label={title}><header><h2>{title}</h2><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={20}/></button></header>{children}</section></div>}
-function Brand(){return <div className="brand"><span className="brand-mark"><ShieldCheck size={25}/></span><div>TinyMagiq<small>SECURITY CHECK</small></div></div>}
+function Brand(){return <div className="brand"><img className="brand-logo" src="/tinymagiq_logo.png" alt="TinyMagiq"/><div>TinyMagiq<small>SECURITY CHECK</small></div></div>}
 
 function Login({onLogin}){
   const [email,setEmail]=useState('');

@@ -10,7 +10,10 @@ const AUTOMATIC = ['windows','macos','android','ios'];
 const FIXABLE_CHECKS = ['defender','firewall','bitlocker','screen_lock'];
 const SOURCES = {automatic:'Automatic helper collection',confirmation:'Employee confirmation',screenshot:'Uploaded screenshot'};
 let csrf = '';
-const API_ORIGIN = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+// Render's static frontend may not define VITE_API_URL. Use the paired
+// production API explicitly on the hosted website; local development keeps
+// using the same-origin Vite proxy.
+const API_ORIGIN = (import.meta.env.VITE_API_URL || (window.location.hostname === 'tinymagiq-web.onrender.com' ? 'https://tinymagiq-api.onrender.com' : '')).replace(/\/$/, '');
 const apiUrl = path => `${API_ORIGIN}${path}`;
 async function api(path, options={}) {
   const headers = {...options.headers};

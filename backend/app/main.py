@@ -85,8 +85,8 @@ def request_code(data: EmailInput, request: Request, response: Response, db=Depe
     user = email_user(db, data.email)
     if not user and is_manager_email(data.email):
         user = db.scalar(select(User).where(User.role == 'manager'))
-    if not user or not active_invitation(db, user):
-        raise HTTPException(404, 'This employee is not invited yet. Ask the manager to invite this email first.')
+    if not user:
+        raise HTTPException(404, 'This employee account does not exist. Ask the manager to add this email first.')
     raw = token()
     session = Session(user_id=user.id, token_hash=digest(raw), csrf=token(), expires_at=now() + timedelta(hours=settings().session_hours))
     db.add(session)

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { CheckCircle2, CircleHelp, HardDrive, Link2, LockKeyhole, RefreshCw, ShieldCheck, Unplug } from 'lucide-react';
+import { CheckCircle2, CircleHelp, HardDrive, Link2, LockKeyhole, RefreshCw, ShieldCheck, Unplug, X } from 'lucide-react';
 
 const TITLES = { defender: 'Antivirus protection', updates: 'Windows updates', firewall: 'Firewall', bitlocker: 'Drive encryption', screen_lock: 'Screen lock', os_version: 'macOS version', filevault: 'FileVault', mac_firewall: 'macOS firewall' };
 const time = value => value ? new Date(value).toLocaleString() : 'Not checked yet';
@@ -15,13 +15,14 @@ function App() {
   const [error, setError] = useState('');
   const [actionMessage, setActionMessage] = useState('');
   const [remoteStatus, setRemoteStatus] = useState('');
+  const [dismissedNotice, setDismissedNotice] = useState(false);
   const [guidance, setGuidance] = useState(null);
 
   useEffect(() => {
     let mounted = true;
     const unlisten = window.companion.onUpdate(message => {
       if (message.type === 'state') setState(message.state);
-      if (message.type === 'status') setRemoteStatus(message.message);
+      if (message.type === 'status') { setRemoteStatus(message.message); setDismissedNotice(false); }
     });
     Promise.all([window.companion.getInfo(), window.companion.getStatus()]).then(([details, status]) => {
       if (mounted) { setInfo(details); setState(status); }
@@ -34,20 +35,20 @@ function App() {
   async function pair(event) {
     event.preventDefault(); setBusy(true); setError('');
     try { await window.companion.pair({ code }); setCode(''); setState(await window.companion.getStatus()); }
-    catch (problem) { setError(problem.message); }
+    catch (problem) { setError(problem.message); setDismissedNotice(false); }
     finally { setBusy(false); }
   }
   async function unpair() {
     if (!window.confirm('Unpair this device? Saved results stay on this computer and can upload only after pairing this same device again.')) return;
     setBusy(true); setError('');
     try { await window.companion.unpair(); setState(await window.companion.getStatus()); }
-    catch (problem) { setError(problem.message); }
+    catch (problem) { setError(problem.message); setDismissedNotice(false); }
     finally { setBusy(false); }
   }
   async function check() {
     setBusy(true); setError(''); setActionMessage('');
     try { await window.companion.checkDevice(); }
-    catch (problem) { setError(problem.message); }
+    catch (problem) { setError(problem.message); setDismissedNotice(false); }
     finally { setBusy(false); }
   }
   async function fix(checkId) {
@@ -75,8 +76,8 @@ function App() {
   return <main className="shell">
     <header className="brand"><img className="brand-logo" src="tinymagiq_logo.png" alt="TinyMagiq"/><span><strong>TinyMagiq</strong><small>SECURITY CHECK</small></span><span className="platform">{info.platform} desktop<small>{info.build}</small></span></header>
     <section className="intro"><span className="eyebrow">DEVICE COMPANION</span><h1>Your device,<br/>checked.</h1><p>Check security settings, save results on this computer, and upload automatically when connected.</p></section>
-    {(error || state.problem) && <p className="error" role="alert">{error || state.problem}</p>}
-    {actionMessage && <p className="action-message" role="status">{actionMessage}</p>}
+    {(error || state.problem) && !dismissedNotice && <p className="error" role="alert"><span>{error || state.problem}</span><button className="notice-dismiss" aria-label="Dismiss message" onClick={() => setDismissedNotice(true)}><X size={15}/></button></p>}
+    {actionMessage && !dismissedNotice && <p className="action-message" role="status"><span>{actionMessage}</span><button className="notice-dismiss" aria-label="Dismiss message" onClick={() => setDismissedNotice(true)}><X size={15}/></button></p>}
     {!state.paired && <section className="card">
       <div className="connection"><Link2 size={18}/><strong>Pair this device</strong></div>
       <p className="status">Open your device on the website and create a one-time pairing code. Pairing needs a connection.</p>

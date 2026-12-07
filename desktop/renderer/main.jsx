@@ -15,8 +15,6 @@ function App() {
   const [error, setError] = useState('');
   const [actionMessage, setActionMessage] = useState('');
   const [remoteStatus, setRemoteStatus] = useState('');
-  const [fixDialog, setFixDialog] = useState(false);
-  const [selectedFixes, setSelectedFixes] = useState([]);
   const [guidance, setGuidance] = useState(null);
 
   useEffect(() => {
@@ -53,7 +51,7 @@ function App() {
     finally { setBusy(false); }
   }
   async function fix(checkId) {
-    if (GUIDED_FIXES.has(checkId)) { setGuidance({ checkId, remaining: [], opened: false }); return; }
+    if (GUIDED_FIXES.has(checkId)) { setGuidance({ checkId, opened: false }); return; }
     setBusy(true); setError(''); setActionMessage('');
     try {
       const result = await window.companion.fixSetting(checkId);
@@ -61,30 +59,12 @@ function App() {
     } catch (problem) { setError(problem.message); }
     finally { setBusy(false); }
   }
-  function openFixDialog() {
-    const candidates = results.filter(item => ['Needs attention', 'Could not check', 'Verification incomplete'].includes(item.outcome) && info.fixIds?.includes(item.check_id)).map(item => item.check_id);
-    setSelectedFixes(candidates); setFixDialog(true);
-  }
-  async function runFixQueue(queue) {
-    const [checkId, ...remaining] = queue;
-    if (!checkId) return;
-    if (GUIDED_FIXES.has(checkId)) { setGuidance({ checkId, remaining, opened: false }); return; }
-    await fix(checkId);
-    await runFixQueue(remaining);
-  }
-  async function fixSelected() { const selected = [...selectedFixes]; setFixDialog(false); await runFixQueue(selected); }
   async function openGuidanceSettings() {
     if (!guidance) return;
     setBusy(true); setError('');
     try { const result = await window.companion.openSetting(guidance.checkId); setActionMessage(result.message || 'Settings opened.'); setGuidance(current => current ? { ...current, opened: true } : current); }
     catch (problem) { setError(problem.message); }
     finally { setBusy(false); }
-  }
-  async function completeGuidance() {
-    const remaining = guidance?.remaining || [];
-    setGuidance(null);
-    await check();
-    await runFixQueue(remaining);
   }
 
   const latest = state.latest;
@@ -113,7 +93,7 @@ function App() {
       })}</div>
       {state.remoteBusy && <p className="status" role="status">{remoteStatus || 'Communicating with the website…'}</p>}
       <div className="local-summary" aria-live="polite"><HardDrive size={19}/><div><strong>{latest ? latest.status === 'collecting' ? 'Saving check progress on this computer' : 'Results saved on this computer' : 'Results will be saved on this computer first'}</strong><p>Last checked: {time(latest?.collected_at)}</p><p>{upload}</p>{latest?.received_at && <p>Uploaded: {time(latest.received_at)}</p>}{state.pending > 0 && <p>{state.pending} saved report(s) waiting for upload.</p>}{latest?.status === 'blocked' && <p>{latest.error}</p>}</div></div>
-      <div className="check-action"><button className="primary" disabled={locked || !state.paired || !state.policyReady} onClick={check}>{state.busy ? <RefreshCw className="spin" size={18}/> : <ShieldCheck size={18}/>} {state.busy ? `Checking ${(state.progress?.completed || 0) + 1} of ${state.checks.length}…` : latest ? 'Check device again' : 'Check device'}</button>{latest && results.some(item => ['Needs attention', 'Could not check', 'Verification incomplete'].includes(item.outcome) && info.fixIds?.includes(item.check_id)) && <button className="fix-all-button" disabled={locked || !state.paired || !state.policyReady} onClick={openFixDialog}>Fix all settings</button>}</div>
+      <div className="check-action"><button className="primary" disabled={locked || !state.paired || !state.policyReady} onClick={check}>{state.busy ? <RefreshCw className="spin" size={18}/> : <ShieldCheck size={18}/>} {state.busy ? `Checking ${(state.progress?.completed || 0) + 1} of ${state.checks.length}…` : latest ? 'Check device again' : 'Check device'}</button></div>
       {!state.policyReady && <p className="status">Connect once to download the company policy before running offline checks.</p>}
       {latest && latest.status !== 'synced' && <p className="status">Local evaluation uses cached company rules{latest.rule_version ? ` v${latest.rule_version}` : ''}. Website validation is pending.</p>}
       {state.paired && <button className="secondary" disabled={locked} onClick={unpair}><Unplug size={16}/>Unpair this device</button>}
@@ -121,8 +101,7 @@ function App() {
     <section className="privacy"><ShieldCheck size={19}/><p><strong>Security settings and check results only.</strong><br/>Personal files, passwords and messages are not collected. Permission failures remain incomplete. Some checks, such as Windows Update, may need internet access.</p></section>
     {info.platform === 'Windows' && <p className="status">For checks that need higher permissions, reopen this app using <strong>Run as administrator</strong> under the same employee Windows account.</p>}
     <footer>Uploads run while this app is open and resume automatically after reopening.<br/>Check results are device-reported evidence, not proof that a device has no vulnerabilities.</footer>
-    {fixDialog && <div className="dialog-backdrop" role="presentation"><section className="fix-dialog" role="dialog" aria-modal="true" aria-labelledby="fix-dialog-title"><h2 id="fix-dialog-title">Select settings to review</h2><p>Select the settings you want help with. Shell fixes ask for administrator confirmation; manual settings open Windows Settings.</p><div className="fix-options">{results.filter(item => ['Needs attention', 'Could not check', 'Verification incomplete'].includes(item.outcome) && info.fixIds?.includes(item.check_id)).map(item => <label key={item.check_id}><input type="checkbox" checked={selectedFixes.includes(item.check_id)} onChange={event => setSelectedFixes(current => event.target.checked ? [...new Set([...current, item.check_id])] : current.filter(id => id !== item.check_id))}/><span><strong>{TITLES[item.check_id] || item.check_id}</strong><small>{GUIDED_FIXES.has(item.check_id) ? 'Manual action - opens Windows Settings' : 'Shell fix - administrator confirmation'}</small></span></label>)}</div><div className="dialog-actions"><button className="secondary" onClick={() => setFixDialog(false)}>Cancel</button><button className="primary" disabled={!selectedFixes.length} onClick={fixSelected}>Continue</button></div></section></div>}
-    {guidance && <div className="dialog-backdrop" role="presentation"><section className="fix-dialog guidance-dialog" role="dialog" aria-modal="true" aria-labelledby="guidance-title"><h2 id="guidance-title">Review {TITLES[guidance.checkId]}</h2>{guidance.checkId === 'updates' ? <><p>TinyMagiq will only open Windows Settings. It will not install updates or restart the computer.</p><ol><li>Open Windows Update.</li><li>Click <strong>Check for updates</strong>.</li><li>Install updates if available.</li><li>Restart if Windows requests it.</li><li>Return to TinyMagiq.</li></ol></> : guidance.checkId === 'bitlocker' ? <><p>TinyMagiq will only open the encryption page. It will not change encryption automatically.</p><ol><li>Open Device Encryption or BitLocker.</li><li>Select <strong>Turn on</strong> or <strong>Resume protection</strong>.</li><li>Save the recovery key safely.</li><li>Wait until encryption finishes.</li><li>Return to TinyMagiq.</li></ol><p className="status">Recovery keys are never collected.</p></> : guidance.checkId === 'screen_lock' ? <><p>TinyMagiq will only open Lock screen settings. It will not change the setting automatically.</p><ol><li>Select a screen saver.</li><li>Enable sign-in on resume.</li><li>Set the timeout to 10 minutes or less.</li><li>Return to TinyMagiq.</li></ol></> : guidance.checkId === 'firewall' ? <><p>TinyMagiq will only open Windows Firewall settings.</p><ol><li>Open Domain, Private, and Public firewall profiles.</li><li>Enable the profiles required by your company.</li><li>Return to TinyMagiq.</li></ol></> : <><p>TinyMagiq will only open Windows Security.</p><ol><li>Review antivirus and real-time protection.</li><li>Apply any approved Windows Security change.</li><li>Return to TinyMagiq.</li></ol></>}<div className="dialog-actions"><button className="secondary" onClick={() => { const remaining = guidance.remaining || []; setGuidance(null); void runFixQueue(remaining); }}>Skip</button><button className="secondary" onClick={openGuidanceSettings} disabled={busy}>{guidance.opened ? 'Settings opened' : 'Open Settings'}</button><button className="primary" onClick={completeGuidance} disabled={!guidance.opened || busy}>Completed - check again</button></div></section></div>}
+    {guidance && <div className="dialog-backdrop" role="presentation" onClick={event => { if (event.target === event.currentTarget) setGuidance(null); }}><section className="fix-dialog guidance-dialog" role="dialog" aria-modal="true" aria-labelledby="guidance-title"><h2 id="guidance-title">Fix {TITLES[guidance.checkId]}</h2>{guidance.checkId === 'updates' ? <><p>TinyMagiq will only guide you. It will not install updates or restart the computer.</p><ol><li>Open Windows Update.</li><li>Click <strong>Check for updates</strong>.</li><li>Install updates if available.</li><li>Restart if Windows requests it.</li><li>Return and click Check this device manually.</li></ol></> : <><p>TinyMagiq will only guide you. It will not change this setting automatically.</p><ol><li>{guidance.checkId === 'bitlocker' ? 'Open Device Encryption or BitLocker.' : guidance.checkId === 'screen_lock' ? 'Open Lock screen settings.' : guidance.checkId === 'firewall' ? 'Open Windows Firewall settings.' : 'Open Windows Security.'}</li><li>{guidance.checkId === 'bitlocker' ? 'Turn on or resume protection and save the recovery key safely.' : guidance.checkId === 'screen_lock' ? 'Select a screen saver, enable sign-in on resume, and set the timeout.' : guidance.checkId === 'firewall' ? 'Review and enable the required firewall profiles.' : 'Review antivirus and real-time protection.'}</li><li>Return and click Check this device manually.</li></ol>{guidance.checkId === 'bitlocker' && <p className="status">Recovery keys are never collected.</p>}</>}<div className="dialog-actions"><button className="primary" onClick={openGuidanceSettings} disabled={busy}>{guidance.opened ? 'Settings opened' : 'Open Settings'}</button></div></section></div>}
   </main>;
 }
 createRoot(document.getElementById('root')).render(<App/>);

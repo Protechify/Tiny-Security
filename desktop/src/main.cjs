@@ -241,7 +241,7 @@ async function pollOnce() {
   try {
     const response = await request(credentials.server, '/helpers/jobs/next', credentials.credential);
     const job = response.job;
-    if (!job) { lastProblem = ''; send('status', 'Connected. Waiting for a check request.', true); return; }
+    if (!job) { lastProblem = ''; return; }
     if (!Array.isArray(job.check_ids) || !job.check_ids.length || job.check_ids.length !== new Set(job.check_ids).size || job.check_ids.some(id => !CHECKS.includes(id))) {
       lastProblem = 'This helper version cannot run all checks in the request. Install the latest Windows helper and retry.';
       send('status', lastProblem, true); return;

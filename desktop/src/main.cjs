@@ -382,7 +382,7 @@ handle('companion:unpair', async () => {
 });
 
 function openWindow() {
-  win = new BrowserWindow({ width: 680, height: 850, minWidth: 500, minHeight: 680, title: 'TinyMagiq Security Check', backgroundColor: '#f4f7f5', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  win = new BrowserWindow({ width: 680, height: 850, minWidth: 500, minHeight: 680, title: 'TinyMagiq Security Check', icon: path.join(__dirname, 'tinymagiq_logo.ico'), backgroundColor: '#f4f7f5', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   win.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith('https://')) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (event, url) => {
     const allowed = app.isPackaged ? url.startsWith('file://') : url.startsWith('http://127.0.0.1:5174/') || url.startsWith('http://localhost:5174/');

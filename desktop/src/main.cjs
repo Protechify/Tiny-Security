@@ -45,7 +45,9 @@ async function request(origin, endpoint, credential, body) {
   const headers = { Accept: 'application/json', 'User-Agent': 'TinyMagiq-Electron/1.0.0' };
   if (credential) headers.Authorization = `Bearer ${credential}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const response = await fetch(`${origin}/api${endpoint}`, { method: body === undefined ? 'GET' : 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual', signal: AbortSignal.timeout(body === undefined ? 5000 : 20000) });
+  // Render can take a while to wake a sleeping service. Keep reads short, but
+  // allow result/progress submissions enough time to complete before retrying.
+  const response = await fetch(`${origin}/api${endpoint}`, { method: body === undefined ? 'GET' : 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual', signal: AbortSignal.timeout(body === undefined ? 10000 : 60000) });
   const payload = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) {
     const detail = Array.isArray(payload?.detail)

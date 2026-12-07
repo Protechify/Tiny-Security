@@ -1,6 +1,6 @@
 ﻿# TinyMagiq Electron desktop app
 
-The revised v2 app adds a desktop **Check device** button, encrypted SQLite results and automatic API upload after reconnecting or reopening. There is no manual sync button. See [revised desktop behavior and deployment](../docs/REVISED_DESKTOP.md).
+The revised v2.0.1 app adds a desktop **Check device** button, encrypted SQLite results, automatic API upload, and **Fix this setting** actions beside Windows checks that need attention. Setup skips the all-users/current-user question and retains installation-folder selection. There is no manual sync button. See [revised desktop behavior and deployment](../docs/REVISED_DESKTOP.md).
 
 One React/Electron app for Windows and macOS. The renderer is sandboxed and has no Node.js or direct operating-system access. The main process exposes only pair, unpair, status and approved check operations over a narrow preload bridge. Operating-system commands are fixed in the main process; server responses can supply check IDs only. The app never self-elevates. On Windows, the employee must manually choose **Run as administrator** when checks require elevated permissions.
 

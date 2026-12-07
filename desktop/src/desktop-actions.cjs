@@ -1,0 +1,44 @@
+const ACTIONS = {
+  defender: { title: 'Antivirus protection', detail: 'Start the Microsoft Defender service and enable real-time protection.', automatic: true },
+  firewall: { title: 'Firewall', detail: 'Enable the Domain, Private and Public Windows firewall profiles.', automatic: true },
+  screen_lock: { title: 'Screen lock', detail: 'Enable a screen saver, require sign-in on resume, and set its timeout to 10 minutes.', automatic: true },
+  updates: { title: 'Windows updates', uri: 'ms-settings:windowsupdate', detail: 'Windows Update opened. Install pending updates, then click Check device again.' },
+  bitlocker: { title: 'Drive encryption', uri: 'ms-settings:deviceencryption', detail: 'Device encryption settings opened. Enable or resume encryption, complete recovery-key setup if requested, then click Check device again.' },
+};
+
+class DesktopActions {
+  constructor({ runner, applyFix, openSettings, confirm, remoteBusy, emit }) {
+    Object.assign(this, { runner, applyFix, openSettings, confirm, remoteBusy, emit });
+    this.busy = false;
+    this.checkId = '';
+  }
+  async execute(checkId) {
+    if (typeof checkId !== 'string' || !Object.hasOwn(ACTIONS, checkId)) throw new Error('This setting cannot be fixed from the desktop app.');
+    if (this.busy || this.runner.busy || this.runner.syncing || this.remoteBusy()) throw new Error('Wait for the current check or upload to finish.');
+    if (!this.runner.session?.config) throw new Error('Pair this device and download its company policy first.');
+    const latest = this.runner.snapshot().latest;
+    const result = latest?.results.find(row => row.check_id === checkId);
+    if (!result || !['Needs attention', 'Could not check', 'Verification incomplete'].includes(result.outcome)) throw new Error('Run a device check first. This setting is not currently marked as needing attention.');
+    const action = ACTIONS[checkId];
+    this.busy = true; this.checkId = checkId; this.emit();
+    try {
+      if (!action.automatic) {
+        await this.openSettings(action.uri);
+        return { message: action.detail, changed: false };
+      }
+      const deviceId = this.runner.session.device_id;
+      if (!await this.confirm(action)) return { cancelled: true };
+      if (!this.runner.session || this.runner.session.device_id !== deviceId) throw new Error('Device access changed. Pair this device again before fixing settings.');
+      let failure;
+      try { await this.applyFix(checkId); }
+      catch (error) { failure = String(error.message || 'Windows could not apply the change.').slice(0, 200); }
+      const remediation = { type: 'fix', action: checkId, status: failure ? 'failed' : 'applied',
+        message: failure || 'The requested change completed. New check results verify the setting.' };
+      // Even a partially applied or failed fix needs fresh measured evidence.
+      await this.runner.run({ remediations: { [checkId]: remediation } });
+      if (failure) throw new Error(`Fix could not complete: ${failure}. Fresh check results were saved. If permission was denied, reopen as administrator under the same Windows account.`);
+      return { changed: true, message: 'Fix completed. New check results are saved and will upload automatically.' };
+    } finally { this.busy = false; this.checkId = ''; this.emit(); }
+  }
+}
+module.exports = { DesktopActions, ACTIONS };

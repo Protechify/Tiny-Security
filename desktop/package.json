@@ -1,6 +1,6 @@
 {
   "name": "tinymagiq-security-desktop",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": true,
   "type": "module",
   "main": "src/main.cjs",
@@ -43,6 +43,8 @@
     },
     "nsis": {
       "oneClick": false,
+      "perMachine": false,
+      "include": "build/installer.nsh",
       "allowToChangeInstallationDirectory": true
     },
     "mac": {

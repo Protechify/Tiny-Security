@@ -12,6 +12,7 @@ function App() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [actionMessage, setActionMessage] = useState('');
   const [remoteStatus, setRemoteStatus] = useState('');
 
   useEffect(() => {
@@ -42,21 +43,30 @@ function App() {
     finally { setBusy(false); }
   }
   async function check() {
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setActionMessage('');
     try { await window.companion.checkDevice(); }
     catch (problem) { setError(problem.message); }
+    finally { setBusy(false); }
+  }
+  async function fix(checkId) {
+    setBusy(true); setError(''); setActionMessage('');
+    try {
+      const result = await window.companion.fixSetting(checkId);
+      if (!result.cancelled) setActionMessage(result.message);
+    } catch (problem) { setError(problem.message); }
     finally { setBusy(false); }
   }
 
   const latest = state.latest;
   const results = state.busy ? state.progress?.results || [] : latest?.results || [];
-  const locked = busy || state.busy || state.remoteBusy || state.syncing;
+  const locked = busy || state.busy || state.remoteBusy || state.syncing || Boolean(state.fixing);
   const upload = state.syncing ? 'Uploading saved results…' : latest?.status === 'synced' ? 'Synced ✓ — website confirmed receipt' : latest?.status === 'blocked' ? 'Upload needs attention — results remain saved' : latest?.status === 'pending' ? 'Pending upload — retries automatically while this app is open' : latest?.status === 'interrupted' ? 'Previous check was interrupted. Run a new check.' : 'No completed results yet';
 
   return <main className="shell">
     <header className="brand"><span className="mark"><ShieldCheck size={26}/></span><span><strong>TinyMagiq</strong><small>SECURITY CHECK</small></span><span className="platform">{info.platform} desktop<small>{info.build}</small></span></header>
     <section className="intro"><span className="eyebrow">DEVICE COMPANION</span><h1>Your device,<br/>checked.</h1><p>Check security settings, save results on this computer, and upload automatically when connected.</p></section>
     {(error || state.problem) && <p className="error" role="alert">{error || state.problem}</p>}
+    {actionMessage && <p className="action-message" role="status">{actionMessage}</p>}
     {!state.paired && <section className="card">
       <div className="connection"><Link2 size={18}/><strong>Pair this device</strong></div>
       <p className="status">Open your device on the website and create a one-time pairing code. Pairing needs a connection.</p>
@@ -68,7 +78,8 @@ function App() {
         const result = results.find(item => item.check_id === check.id);
         const checking = state.busy && state.progress?.id === check.id;
         const outcome = checking ? 'Checking…' : result ? displayOutcome(result.outcome) : state.busy ? 'Waiting' : 'Ready';
-        return <article className="check-row" key={check.id}><div className="check-top"><strong>{check.title || TITLES[check.id]}</strong><span className={`result-label ${outcome === 'Passed' ? 'passed' : outcome === 'Needs attention' ? 'attention' : ''}`}>{checking ? <RefreshCw className="spin" size={14}/> : outcome === 'Passed' ? <CheckCircle2 size={14}/> : <CircleHelp size={14}/>} {outcome}</span></div>{result && <p>{result.explanation}</p>}{!result && <p>{check.requirement?.required ? 'Required by company policy' : check.requirement ? 'Included in company policy' : 'Informational check'}</p>}</article>;
+        const canFix = info.fixIds?.includes(check.id) && ['Needs attention', 'Could not check'].includes(outcome);
+        return <article className="check-row" key={check.id}><div className="check-top"><strong>{check.title || TITLES[check.id]}</strong><span className={`result-label ${outcome === 'Passed' ? 'passed' : outcome === 'Needs attention' ? 'attention' : ''}`}>{checking ? <RefreshCw className="spin" size={14}/> : outcome === 'Passed' ? <CheckCircle2 size={14}/> : <CircleHelp size={14}/>} {outcome}</span></div>{result && <p>{result.explanation}</p>}{!result && <p>{check.requirement?.required ? 'Required by company policy' : check.requirement ? 'Included in company policy' : 'Informational check'}</p>}{canFix && <button className="fix-button" data-check-id={check.id} disabled={locked || !state.paired || !state.policyReady} onClick={() => fix(check.id)}>{state.fixing === check.id ? 'Fixing…' : 'Fix this setting'}</button>}</article>;
       })}</div>
       {state.remoteBusy && <p className="status" role="status">{remoteStatus || 'Communicating with the website…'}</p>}
       <div className="local-summary" aria-live="polite"><HardDrive size={19}/><div><strong>{latest ? latest.status === 'collecting' ? 'Saving check progress on this computer' : 'Results saved on this computer' : 'Results will be saved on this computer first'}</strong><p>Last checked: {time(latest?.collected_at)}</p><p>{upload}</p>{latest?.received_at && <p>Uploaded: {time(latest.received_at)}</p>}{state.pending > 0 && <p>{state.pending} saved report(s) waiting for upload.</p>}{latest?.status === 'blocked' && <p>{latest.error}</p>}</div></div>

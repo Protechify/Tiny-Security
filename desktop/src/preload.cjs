@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('companion', {
   pair: value => ipcRenderer.invoke('companion:pair', value),
   unpair: () => ipcRenderer.invoke('companion:unpair'),
   checkDevice: () => ipcRenderer.invoke('companion:check'),
+  fixSetting: checkId => ipcRenderer.invoke('companion:fix', checkId),
   networkOnline: () => ipcRenderer.invoke('companion:network-online'),
   onUpdate: callback => {
     const listener = (_event, message) => callback(message);

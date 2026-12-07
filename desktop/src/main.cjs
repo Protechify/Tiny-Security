@@ -4,8 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { LocalStore } = require('./local-store.cjs');
 const { DesktopChecks } = require('./desktop-checks.cjs');
+const { DesktopActions, ACTIONS } = require('./desktop-actions.cjs');
 
-const HELPER_BUILD = 'desktop-offline-2.0.0';
+const HELPER_BUILD = 'desktop-offline-2.0.1';
 const HOSTED_API_ORIGIN = 'https://tinymagiq-api.onrender.com';
 const CHECKS = process.platform === 'win32' ? ['defender', 'updates', 'firewall', 'bitlocker', 'screen_lock'] : ['os_version', 'filevault', 'mac_firewall'];
 const FIXABLE = new Set(['defender', 'firewall', 'bitlocker', 'screen_lock']);
@@ -18,6 +19,7 @@ let lastProblem = '';
 let activeJobId = '';
 let localStore;
 let desktopChecks;
+let desktopActions;
 let ticking = false;
 
 function appRoot() { return app.getPath('userData'); }
@@ -243,7 +245,7 @@ async function runCheck(checkId) {
   return { check_id: checkId, observed: result.observed || result, error_code: result.error_code || '' };
 }
 async function pollOnce() {
-  if (!credentials || polling || desktopChecks?.busy || desktopChecks?.syncing) return;
+  if (!credentials || polling || desktopChecks?.busy || desktopChecks?.syncing || desktopActions?.busy) return;
   polling = true;
   publishDesktopState();
   try {
@@ -310,13 +312,15 @@ async function pollOnce() {
   } finally { polling = false; publishDesktopState(); }
 }
 function publishDesktopState() {
-  if (desktopChecks && win && !win.isDestroyed()) win.webContents.send('companion:update', { type: 'state', state: { ...desktopChecks.snapshot(), remoteBusy: polling } });
+  if (desktopChecks && win && !win.isDestroyed()) win.webContents.send('companion:update', { type: 'state', state: desktopState() });
 }
+function desktopState() { return { ...desktopChecks.snapshot(), remoteBusy: polling, fixing: desktopActions?.checkId || '' }; }
 async function tick() {
-  if (ticking || !desktopChecks || desktopChecks.busy || polling) return;
+  if (ticking || !desktopChecks || desktopChecks.busy || polling || desktopActions?.busy) return;
   ticking = true;
   try {
     await desktopChecks.refreshConfig();
+    if (desktopActions?.busy) return;
     await desktopChecks.sync(HELPER_BUILD);
     if (desktopChecks.connection === 'Connected') await pollOnce();
   } catch (error) {
@@ -333,13 +337,19 @@ function validSender(event) {
 }
 function handle(channel, callback) { ipcMain.handle(channel, (event, ...args) => { if (!validSender(event)) throw new Error('Rejected an untrusted app request.'); return callback(...args); }); }
 
-handle('companion:get-info', () => ({ platform: process.platform === 'win32' ? 'Windows' : 'macOS', build: HELPER_BUILD }));
-handle('companion:get-status', () => ({ ...desktopChecks.snapshot(), remoteBusy: polling }));
+handle('companion:get-info', () => ({ platform: process.platform === 'win32' ? 'Windows' : 'macOS', build: HELPER_BUILD,
+  fixIds: process.platform === 'win32' ? Object.keys(ACTIONS) : [] }));
+handle('companion:get-status', () => desktopState());
 handle('companion:check', async () => {
-  if (polling) throw new Error('A website-requested check is running. Wait for it to finish.');
+  if (polling || desktopActions.busy) throw new Error('A check or fix is running. Wait for it to finish.');
   const result = await desktopChecks.run();
   void tick();
   return result;
+});
+handle('companion:fix', async checkId => {
+  if (process.platform !== 'win32') throw new Error('Desktop fixes are available for Windows devices only.');
+  try { return await desktopActions.execute(checkId); }
+  finally { void tick(); }
 });
 handle('companion:network-online', () => {
   if (desktopChecks.account) for (const run of localStore.list(desktopChecks.account)) {
@@ -349,7 +359,7 @@ handle('companion:network-online', () => {
   void tick();
 });
 handle('companion:pair', async input => {
-  if (desktopChecks.busy || desktopChecks.syncing || polling || desktopChecks.refreshing) throw new Error('Wait for the current operation to finish before pairing.');
+  if (desktopChecks.busy || desktopChecks.syncing || polling || desktopChecks.refreshing || desktopActions.busy) throw new Error('Wait for the current operation to finish before pairing.');
   if (!input || typeof input.code !== 'string') throw new Error('Enter the current one-time pairing code from the device page.');
   const { server, code } = decodePairingCode(input.code.replace(/\s/g, ''));
   const platform = process.platform === 'win32' ? 'windows' : 'macos';
@@ -362,7 +372,7 @@ handle('companion:pair', async input => {
   beginPolling(); return { server };
 });
 handle('companion:unpair', async () => {
-  if (desktopChecks.busy || desktopChecks.syncing || polling || desktopChecks.refreshing) throw new Error('Wait for the current operation to finish before unpairing.');
+  if (desktopChecks.busy || desktopChecks.syncing || polling || desktopChecks.refreshing || desktopActions.busy) throw new Error('Wait for the current operation to finish before unpairing.');
   if (credentials) await request(credentials.server, '/helpers/unpair', credentials.credential, {});
   credentials = null; if (pollTimer) clearInterval(pollTimer); pollTimer = null;
   desktopChecks.setSession(null);
@@ -395,6 +405,16 @@ else {
       emit: () => publishDesktopState(),
       saveSession: value => { saveCredential(value); credentials = value; },
       revoked: () => { credentials = null; try { fs.unlinkSync(credentialPath()); } catch {} },
+    });
+    desktopActions = new DesktopActions({ runner: desktopChecks, applyFix: fixWindows,
+      openSettings: uri => shell.openExternal(uri), remoteBusy: () => polling, emit: publishDesktopState,
+      confirm: async action => {
+        const choice = await require('electron').dialog.showMessageBox(win, { type: 'question',
+          buttons: ['Cancel', 'Fix setting'], defaultId: 0, cancelId: 0,
+          title: 'Confirm setting change', message: `Fix ${action.title.toLowerCase()} on this computer?`,
+          detail: `${action.detail}\n\nThe app will check again and save new results afterward. Some changes require running the app as administrator under the same Windows account.` });
+        return choice.response === 1;
+      },
     });
     credentials = loadCredential(); desktopChecks.setSession(credentials);
     openWindow(); if (credentials) beginPolling();

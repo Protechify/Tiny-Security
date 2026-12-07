@@ -65,7 +65,7 @@ class DesktopChecks {
       this.problem = error.status === 404 ? 'This website needs the revised desktop API deployed before it can accept these results.' : error.message;
     }
   }
-  async run() {
+  async run({ remediations = {} } = {}) {
     if (this.busy || this.syncing) throw new Error('A check or upload is already in progress.');
     if (!this.session?.config || !this.account) throw new Error('Connect once to download the company check policy before checking offline.');
     this.busy = true; this.problem = ''; this.progress = null;
@@ -85,6 +85,7 @@ class DesktopChecks {
         const checked_at = new Date(this.now()).toISOString();
         try { result = await this.collect(id); }
         catch { result = { check_id: id, observed: {}, error_code: 'collection_failed' }; }
+        if (remediations[id]) result = { ...result, observed: { ...result.observed, remediation: remediations[id] } };
         const requirement = config.checks.find(check => check.id === id)?.requirement;
         run.results.push({ ...result, checked_at, ...evaluateLocal(result, requirement) });
         this.store.put(account, run);

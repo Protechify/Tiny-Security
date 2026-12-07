@@ -3,6 +3,10 @@
 Installer: `desktop/release/Tinymagiq_revised_exe.exe`.
 Website download copy: `desktop/releases/Tinymagiq_revised_exe.exe`.
 
+Windows setup installs for the current user automatically and opens the installation-folder chooser without asking "all users / only for me". The custom NSIS include skips only that install-mode page; the folder chooser, progress and completion pages remain.
+
+The desktop app shows **Fix this setting** on Windows checks marked Needs attention or Could not check. Antivirus, firewall and screen-lock fixes require an explicit native confirmation describing the change, then re-run all checks, save a fresh report and resume automatic upload. Errors remain visible and never count as a passed check. The app does not automatically elevate. Update and encryption buttons open the corresponding Windows Settings page; complete those actions manually, then check again. Local fixes do not start disk encryption or read recovery keys.
+
 The revised Windows button uses the configured frontend API origin and requests `/api/downloads/windows?release=revised-2.0.0`. This explicitly serves the revised staged file, bypasses legacy installer paths/redirects, and disables download caching. If the revised file is missing on that server, it returns 503 rather than sending the old EXE. The frontend and backend must both be deployed for this versioned button to take effect.
 
 ## Employee flow

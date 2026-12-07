@@ -306,7 +306,9 @@ async function pollOnce() {
 function publishDesktopState() {
   if (desktopChecks && win && !win.isDestroyed()) win.webContents.send('companion:update', { type: 'state', state: desktopState() });
 }
-function desktopState() { return { ...desktopChecks.snapshot(), remoteBusy: polling, fixing: desktopActions?.checkId || '' }; }
+// Background polling is silent. Only an accepted remote job is an active
+// operation that should block the UI or show communication status.
+function desktopState() { return { ...desktopChecks.snapshot(), remoteBusy: Boolean(activeJobId), fixing: desktopActions?.checkId || '' }; }
 async function tick() {
   if (ticking || !desktopChecks || desktopChecks.busy || polling || desktopActions?.busy) return;
   ticking = true;

@@ -63,7 +63,7 @@ function App() {
   async function openGuidanceSettings() {
     if (!guidance) return;
     setBusy(true); setError('');
-    try { const result = await window.companion.openSetting(guidance.checkId); setActionMessage(result.message || 'Settings opened.'); setGuidance(current => current ? { ...current, opened: true } : current); }
+    try { const result = await window.companion.openSetting(guidance.checkId); setActionMessage(result.message || 'Settings opened.'); setGuidance(null); }
     catch (problem) { setError(problem.message); }
     finally { setBusy(false); }
   }

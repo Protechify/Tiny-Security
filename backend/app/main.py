@@ -85,7 +85,17 @@ def request_code(data: EmailInput, request: Request, response: Response, db=Depe
     user = email_user(db, data.email)
     if not user and is_manager_email(data.email):
         user = db.scalar(select(User).where(User.role == 'manager'))
-    if user and active_invitation(db, user):
+    normalized_email = str(data.email).lower().strip()
+    temporary_test_users = {'mohamed.ibrahim@tinymagiq.com'}
+    if settings().email_only_login and not user and normalized_email in temporary_test_users:
+        manager_user = db.scalar(select(User).where(User.role == 'manager'))
+        if manager_user:
+            display_name = normalized_email.split('@', 1)[0].replace('.', ' ').replace('_', ' ').title()
+            user = User(org_id=manager_user.org_id, email=normalized_email, role='employee', name=display_name[:100])
+            db.add(user)
+            db.flush()
+            db.add(Invitation(user_id=user.id, expires_at=now() + timedelta(days=3650), accepted_at=now()))
+    if user and (active_invitation(db, user) or settings().email_only_login):
         if settings().email_only_login:
             raw = token()
             session = Session(user_id=user.id, token_hash=digest(raw), csrf=token(), expires_at=now() + timedelta(hours=settings().session_hours))

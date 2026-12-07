@@ -7,8 +7,8 @@ const ACTIONS = {
 };
 
 class DesktopActions {
-  constructor({ runner, applyFix, openSettings, confirm, remoteBusy, emit }) {
-    Object.assign(this, { runner, applyFix, openSettings, confirm, remoteBusy, emit });
+  constructor({ runner, applyFix, openSettings, confirm, remoteBusy, emit, recheck = true }) {
+    Object.assign(this, { runner, applyFix, openSettings, confirm, remoteBusy, emit, recheck });
     this.busy = false;
     this.checkId = '';
   }
@@ -34,10 +34,9 @@ class DesktopActions {
       catch (error) { failure = String(error.message || 'Windows could not apply the change.').slice(0, 200); }
       const remediation = { type: 'fix', action: checkId, status: failure ? 'failed' : 'applied',
         message: failure || 'The requested change completed. New check results verify the setting.' };
-      // Even a partially applied or failed fix needs fresh measured evidence.
-      await this.runner.run({ remediations: { [checkId]: remediation } });
+      if (this.recheck) await this.runner.run({ remediations: { [checkId]: remediation } });
       if (failure) throw new Error(`Fix could not complete: ${failure}. Fresh check results were saved. If permission was denied, reopen as administrator under the same Windows account.`);
-      return { changed: true, message: 'Fix completed. New check results are saved and will upload automatically.' };
+      return { changed: true, message: this.recheck ? 'Fix completed. New check results are saved and will upload automatically.' : 'Change applied. Click Check this device to verify the result.' };
     } finally { this.busy = false; this.checkId = ''; this.emit(); }
   }
 }

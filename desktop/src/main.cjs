@@ -410,6 +410,7 @@ else {
     });
     desktopActions = new DesktopActions({ runner: desktopChecks, applyFix: fixWindows,
       openSettings: uri => shell.openExternal(uri), remoteBusy: () => polling, emit: publishDesktopState,
+      recheck: false,
       confirm: async action => {
         const choice = await require('electron').dialog.showMessageBox(win, { type: 'question',
           buttons: ['Cancel', 'Fix setting'], defaultId: 0, cancelId: 0,

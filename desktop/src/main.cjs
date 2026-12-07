@@ -347,6 +347,12 @@ handle('companion:fix', async checkId => {
   try { return await desktopActions.execute(checkId); }
   finally { void tick(); }
 });
+handle('companion:open-setting', async checkId => {
+  const action = ACTIONS[checkId];
+  if (process.platform !== 'win32' || !action?.uri) throw new Error('This setting does not have a Windows Settings page.');
+  await shell.openExternal(action.uri);
+  return { message: `${action.title} settings opened. Complete the steps, then check this device again.` };
+});
 handle('companion:network-online', () => {
   if (desktopChecks.account) for (const run of localStore.list(desktopChecks.account)) {
     if (run.status === 'pending') { run.next_attempt = 0; localStore.put(desktopChecks.account, run); }

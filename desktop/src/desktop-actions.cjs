@@ -1,9 +1,9 @@
 const ACTIONS = {
-  defender: { title: 'Antivirus protection', detail: 'Start the Microsoft Defender service and enable real-time protection.', automatic: true },
-  firewall: { title: 'Firewall', detail: 'Enable the Domain, Private and Public Windows firewall profiles.', automatic: true },
-  screen_lock: { title: 'Screen lock', detail: 'Enable a screen saver, require sign-in on resume, and set its timeout to 10 minutes.', automatic: true },
-  updates: { title: 'Windows updates', uri: 'ms-settings:windowsupdate', detail: 'Windows Update opened. Install pending updates, then click Check device again.' },
-  bitlocker: { title: 'Drive encryption', uri: 'ms-settings:deviceencryption', detail: 'Device encryption settings opened. Enable or resume encryption, complete recovery-key setup if requested, then click Check device again.' },
+  defender: { title: 'Antivirus protection', uri: 'ms-settings:windowsdefender', detail: 'Windows Security opened. Review protection, then return and check this device again.', automatic: true },
+  firewall: { title: 'Firewall', uri: 'ms-settings:network-firewall', detail: 'Windows Firewall settings opened. Enable the required profiles, then return and check this device again.', automatic: true },
+  screen_lock: { title: 'Screen lock', uri: 'ms-settings:personalization-lockscreen', detail: 'Lock screen settings opened. Select a screen saver, enable sign-in on resume, and set the timeout, then return and check this device again.', automatic: true },
+  updates: { title: 'Windows updates', uri: 'ms-settings:windowsupdate', detail: 'Windows Update opened. Install pending updates, then return and check this device again.' },
+  bitlocker: { title: 'Drive encryption', uri: 'ms-settings:deviceencryption', detail: 'Device encryption settings opened. Enable or resume encryption, complete recovery-key setup if requested, then return and check this device again.' },
 };
 
 class DesktopActions {

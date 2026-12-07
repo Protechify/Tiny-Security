@@ -230,14 +230,13 @@ def test_email_only_login_skips_code(monkeypatch, env):
     assert client.get('/api/auth/me').status_code==200
 
 
-def test_email_only_login_auto_provisions_company_user(monkeypatch, env):
+def test_email_only_login_rejects_uninvited_company_user(monkeypatch, env):
     from app.config import settings
     monkeypatch.setattr(settings(), 'email_only_login', True)
     client=TestClient(app)
     response=client.post('/api/auth/request-code',json={'email':'mohamed.ibrahim@tinymagiq.com'})
-    assert response.status_code==200
-    assert response.json()['email_only'] is True
-    assert response.json()['user']['role']=='employee'
+    assert response.status_code==404
+    assert 'invite' in response.json()['detail'].lower()
 
 
 def test_unknown_email_and_rate_limit(env):

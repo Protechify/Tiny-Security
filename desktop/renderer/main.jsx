@@ -16,6 +16,7 @@ function App() {
   const [remoteStatus, setRemoteStatus] = useState('');
   const [fixDialog, setFixDialog] = useState(false);
   const [selectedFixes, setSelectedFixes] = useState([]);
+  const [guidance, setGuidance] = useState(null);
 
   useEffect(() => {
     let mounted = true;
@@ -62,9 +63,26 @@ function App() {
     const candidates = results.filter(item => ['Needs attention', 'Could not check', 'Verification incomplete'].includes(item.outcome) && info.fixIds?.includes(item.check_id)).map(item => item.check_id);
     setSelectedFixes(candidates); setFixDialog(true);
   }
-  async function fixSelected() {
-    const selected = [...selectedFixes]; setFixDialog(false);
-    for (const checkId of selected) await fix(checkId);
+  async function runFixQueue(queue) {
+    const [checkId, ...remaining] = queue;
+    if (!checkId) return;
+    if (['updates', 'bitlocker'].includes(checkId)) { setGuidance({ checkId, remaining, opened: false }); return; }
+    await fix(checkId);
+    await runFixQueue(remaining);
+  }
+  async function fixSelected() { const selected = [...selectedFixes]; setFixDialog(false); await runFixQueue(selected); }
+  async function openGuidanceSettings() {
+    if (!guidance) return;
+    setBusy(true); setError('');
+    try { const result = await window.companion.fixSetting(guidance.checkId); setActionMessage(result.message || 'Settings opened.'); setGuidance(current => current ? { ...current, opened: true } : current); }
+    catch (problem) { setError(problem.message); }
+    finally { setBusy(false); }
+  }
+  async function completeGuidance() {
+    const remaining = guidance?.remaining || [];
+    setGuidance(null);
+    await check();
+    await runFixQueue(remaining);
   }
 
   const latest = state.latest;
@@ -102,6 +120,7 @@ function App() {
     {info.platform === 'Windows' && <p className="status">For checks that need higher permissions, reopen this app using <strong>Run as administrator</strong> under the same employee Windows account.</p>}
     <footer>Uploads run while this app is open and resume automatically after reopening.<br/>Check results are device-reported evidence, not proof that a device has no vulnerabilities.</footer>
     {fixDialog && <div className="dialog-backdrop" role="presentation"><section className="fix-dialog" role="dialog" aria-modal="true" aria-labelledby="fix-dialog-title"><h2 id="fix-dialog-title">Select settings to review</h2><p>Select the settings you want help with. TinyMagiq opens Windows Settings and does not change settings automatically.</p><div className="fix-options">{results.filter(item => ['Needs attention', 'Could not check', 'Verification incomplete'].includes(item.outcome) && info.fixIds?.includes(item.check_id)).map(item => <label key={item.check_id}><input type="checkbox" checked={selectedFixes.includes(item.check_id)} onChange={event => setSelectedFixes(current => event.target.checked ? [...new Set([...current, item.check_id])] : current.filter(id => id !== item.check_id))}/><span><strong>{TITLES[item.check_id] || item.check_id}</strong><small>{item.check_id === 'updates' || item.check_id === 'bitlocker' ? 'Manual action - opens Windows Settings' : 'Confirmation required before applying'}</small></span></label>)}</div><div className="dialog-actions"><button className="secondary" onClick={() => setFixDialog(false)}>Cancel</button><button className="primary" disabled={!selectedFixes.length} onClick={fixSelected}>Continue</button></div></section></div>}
+    {guidance && <div className="dialog-backdrop" role="presentation"><section className="fix-dialog guidance-dialog" role="dialog" aria-modal="true" aria-labelledby="guidance-title"><h2 id="guidance-title">Review {TITLES[guidance.checkId]}</h2>{guidance.checkId === 'updates' ? <><p>TinyMagiq will only open Windows Settings. It will not install updates or restart the computer.</p><ol><li>Open Windows Update.</li><li>Click <strong>Check for updates</strong>.</li><li>Install updates if available.</li><li>Restart if Windows requests it.</li><li>Return to TinyMagiq.</li></ol></> : <><p>TinyMagiq will only open the encryption page. It will not change encryption automatically.</p><ol><li>Open Device Encryption or BitLocker.</li><li>Select <strong>Turn on</strong> or <strong>Resume protection</strong>.</li><li>Save the recovery key safely.</li><li>Wait until encryption finishes.</li><li>Return to TinyMagiq.</li></ol><p className="status">Recovery keys are never collected.</p></>}<div className="dialog-actions"><button className="secondary" onClick={() => { const remaining = guidance.remaining || []; setGuidance(null); void runFixQueue(remaining); }}>Skip</button><button className="secondary" onClick={openGuidanceSettings} disabled={busy}>{guidance.opened ? 'Settings opened' : 'Open Settings'}</button><button className="primary" onClick={completeGuidance} disabled={!guidance.opened || busy}>Completed - check again</button></div></section></div>}
   </main>;
 }
 createRoot(document.getElementById('root')).render(<App/>);

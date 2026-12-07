@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CheckCircle2, CircleHelp, HardDrive, Link2, LockKeyhole, RefreshCw, ShieldCheck, Unplug } from 'lucide-react';
-import WindowsUpdateControls from './WindowsUpdateControls.jsx';
 
 const TITLES = { defender: 'Antivirus protection', updates: 'Windows updates', firewall: 'Firewall', bitlocker: 'Drive encryption', screen_lock: 'Screen lock', os_version: 'macOS version', filevault: 'FileVault', mac_firewall: 'macOS firewall' };
 const time = value => value ? new Date(value).toLocaleString() : 'Not checked yet';
@@ -15,6 +14,8 @@ function App() {
   const [error, setError] = useState('');
   const [actionMessage, setActionMessage] = useState('');
   const [remoteStatus, setRemoteStatus] = useState('');
+  const [fixDialog, setFixDialog] = useState(false);
+  const [selectedFixes, setSelectedFixes] = useState([]);
 
   useEffect(() => {
     let mounted = true;
@@ -57,10 +58,18 @@ function App() {
     } catch (problem) { setError(problem.message); }
     finally { setBusy(false); }
   }
+  function openFixDialog() {
+    const candidates = results.filter(item => ['Needs attention', 'Could not check', 'Verification incomplete'].includes(item.outcome) && info.fixIds?.includes(item.check_id)).map(item => item.check_id);
+    setSelectedFixes(candidates); setFixDialog(true);
+  }
+  async function fixSelected() {
+    const selected = [...selectedFixes]; setFixDialog(false);
+    for (const checkId of selected) await fix(checkId);
+  }
 
   const latest = state.latest;
   const results = state.busy ? state.progress?.results || [] : latest?.results || [];
-  const locked = busy || state.busy || state.remoteBusy || state.syncing || Boolean(state.fixing) || state.windowsUpdate?.running || state.windowsUpdate?.changing;
+  const locked = busy || state.busy || state.remoteBusy || state.syncing || Boolean(state.fixing);
   const upload = state.syncing ? 'Uploading saved results…' : latest?.status === 'synced' ? 'Synced ✓ — website confirmed receipt' : latest?.status === 'blocked' ? 'Upload needs attention — results remain saved' : latest?.status === 'pending' ? 'Pending upload — retries automatically while this app is open' : latest?.status === 'interrupted' ? 'Previous check was interrupted. Run a new check.' : 'No completed results yet';
 
   return <main className="shell">
@@ -79,13 +88,12 @@ function App() {
         const result = results.find(item => item.check_id === check.id);
         const checking = state.busy && state.progress?.id === check.id;
         const outcome = checking ? 'Checking…' : result ? displayOutcome(result.outcome) : state.busy ? 'Waiting' : 'Ready';
-        const canFix = check.id !== 'updates' && info.fixIds?.includes(check.id) && ['Needs attention', 'Could not check'].includes(outcome);
+        const canFix = info.fixIds?.includes(check.id) && ['Needs attention', 'Could not check', 'Verification incomplete'].includes(outcome);
         return <article className="check-row" key={check.id}><div className="check-top"><strong>{check.title || TITLES[check.id]}</strong><span className={`result-label ${outcome === 'Passed' ? 'passed' : outcome === 'Needs attention' ? 'attention' : ''}`}>{checking ? <RefreshCw className="spin" size={14}/> : outcome === 'Passed' ? <CheckCircle2 size={14}/> : <CircleHelp size={14}/>} {outcome}</span></div>{result && <p>{result.explanation}</p>}{!result && <p>{check.requirement?.required ? 'Required by company policy' : check.requirement ? 'Included in company policy' : 'Informational check'}</p>}{canFix && <button className="fix-button" data-check-id={check.id} disabled={locked || !state.paired || !state.policyReady} onClick={() => fix(check.id)}>{state.fixing === check.id ? 'Fixing…' : 'Fix this setting'}</button>}</article>;
       })}</div>
-      {info.updateAutomation && <section className="wu-section"><h2>Windows Update and restart</h2><WindowsUpdateControls observed={state.updateStatus || results.find(row => row.check_id === 'updates')?.observed || {}} workflow={state.windowsUpdate} disabled={busy || state.busy || state.remoteBusy || state.syncing || Boolean(state.fixing)} onCheck={check} onMessage={setActionMessage} onError={setError}/></section>}
       {state.remoteBusy && <p className="status" role="status">{remoteStatus || 'Communicating with the website…'}</p>}
       <div className="local-summary" aria-live="polite"><HardDrive size={19}/><div><strong>{latest ? latest.status === 'collecting' ? 'Saving check progress on this computer' : 'Results saved on this computer' : 'Results will be saved on this computer first'}</strong><p>Last checked: {time(latest?.collected_at)}</p><p>{upload}</p>{latest?.received_at && <p>Uploaded: {time(latest.received_at)}</p>}{state.pending > 0 && <p>{state.pending} saved report(s) waiting for upload.</p>}{latest?.status === 'blocked' && <p>{latest.error}</p>}</div></div>
-      <div className="check-action"><button className="primary" disabled={locked || !state.paired || !state.policyReady} onClick={check}>{state.busy ? <RefreshCw className="spin" size={18}/> : <ShieldCheck size={18}/>} {state.busy ? `Checking ${(state.progress?.completed || 0) + 1} of ${state.checks.length}…` : latest ? 'Check device again' : 'Check device'}</button></div>
+      <div className="check-action"><button className="primary" disabled={locked || !state.paired || !state.policyReady} onClick={check}>{state.busy ? <RefreshCw className="spin" size={18}/> : <ShieldCheck size={18}/>} {state.busy ? `Checking ${(state.progress?.completed || 0) + 1} of ${state.checks.length}…` : latest ? 'Check device again' : 'Check device'}</button>{latest && results.some(item => ['Needs attention', 'Could not check', 'Verification incomplete'].includes(item.outcome) && info.fixIds?.includes(item.check_id)) && <button className="fix-all-button" disabled={locked || !state.paired || !state.policyReady} onClick={openFixDialog}>Fix all settings</button>}</div>
       {!state.policyReady && <p className="status">Connect once to download the company policy before running offline checks.</p>}
       {latest && latest.status !== 'synced' && <p className="status">Local evaluation uses cached company rules{latest.rule_version ? ` v${latest.rule_version}` : ''}. Website validation is pending.</p>}
       {state.paired && <button className="secondary" disabled={locked} onClick={unpair}><Unplug size={16}/>Unpair this device</button>}
@@ -93,6 +101,7 @@ function App() {
     <section className="privacy"><ShieldCheck size={19}/><p><strong>Security settings and check results only.</strong><br/>Personal files, passwords and messages are not collected. Permission failures remain incomplete. Some checks, such as Windows Update, may need internet access.</p></section>
     {info.platform === 'Windows' && <p className="status">For checks that need higher permissions, reopen this app using <strong>Run as administrator</strong> under the same employee Windows account.</p>}
     <footer>Uploads run while this app is open and resume automatically after reopening.<br/>Check results are device-reported evidence, not proof that a device has no vulnerabilities.</footer>
+    {fixDialog && <div className="dialog-backdrop" role="presentation"><section className="fix-dialog" role="dialog" aria-modal="true" aria-labelledby="fix-dialog-title"><h2 id="fix-dialog-title">Select settings to review</h2><p>Select the settings you want help with. TinyMagiq opens Windows Settings and does not change settings automatically.</p><div className="fix-options">{results.filter(item => ['Needs attention', 'Could not check', 'Verification incomplete'].includes(item.outcome) && info.fixIds?.includes(item.check_id)).map(item => <label key={item.check_id}><input type="checkbox" checked={selectedFixes.includes(item.check_id)} onChange={event => setSelectedFixes(current => event.target.checked ? [...new Set([...current, item.check_id])] : current.filter(id => id !== item.check_id))}/><span><strong>{TITLES[item.check_id] || item.check_id}</strong><small>{item.check_id === 'updates' || item.check_id === 'bitlocker' ? 'Manual action - opens Windows Settings' : 'Confirmation required before applying'}</small></span></label>)}</div><div className="dialog-actions"><button className="secondary" onClick={() => setFixDialog(false)}>Cancel</button><button className="primary" disabled={!selectedFixes.length} onClick={fixSelected}>Continue</button></div></section></div>}
   </main>;
 }
 createRoot(document.getElementById('root')).render(<App/>);

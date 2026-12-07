@@ -1,6 +1,6 @@
 {
   "name": "tinymagiq-security-desktop",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "type": "module",
   "main": "src/main.cjs",
@@ -34,7 +34,6 @@
       "renderer-dist/**/*",
       "package.json"
     ],
-    "extraResources": [{ "from": "src/windows-update.ps1", "to": "windows-update.ps1" }],
     "win": {
       "target": [
         "nsis"

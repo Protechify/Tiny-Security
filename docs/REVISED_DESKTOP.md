@@ -1,5 +1,11 @@
 # Revised desktop security checks
 
+## Current guidance-only behavior - v2.2.0
+
+- The desktop app has **Check device** and, when needed, **Fix all settings**. The latter opens a checkbox dialog so the user chooses which findings to review.
+- Software Update and Drive Encryption open their Windows Settings pages and provide manual instructions. They never install updates, change encryption, read recovery keys, or restart automatically.
+- The Windows Update scheduling panel and background automation are retired from the desktop UI. After completing a manual action, the user returns and clicks **Check device** again.
+
 ## Windows Update automation — v2.1.0
 
 - The Windows Update panel replaces its generic Fix button with update/start-time controls, Open Windows Update, and conditional Restart now. Choose now, after 5/15/30 minutes, or a local date/time. A native confirmation shows the plan and whether automatic restart is approved. Administrator launch under the same Windows account is required for automation; the app does not self-elevate.

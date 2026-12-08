@@ -194,7 +194,17 @@ def evaluate(db, device, check_id, observed, rule, error=''):
         if observed.get('status') == 'up_to_date':
             scan = f' Windows Update last checked: {update_scan}.' if update_scan else ''
             return 'Passed', f'Windows Update reports no pending updates.{scan}'
-        count = f'{int(pending)} pending update(s)' if isinstance(pending, (int, float)) else 'updates waiting to install'
+        required = observed.get('required_update_count')
+        optional = observed.get('optional_update_count')
+        drivers = observed.get('driver_update_count')
+        if isinstance(required, (int, float)):
+            count = f'{int(required)} required update(s)'
+            if isinstance(optional, (int, float)) and optional:
+                count += f', {int(optional)} optional update(s)'
+            if isinstance(drivers, (int, float)) and drivers:
+                count += f', including {int(drivers)} driver update(s)'
+        else:
+            count = f'{int(pending)} pending update(s)' if isinstance(pending, (int, float)) else 'updates waiting to install'
         scan = f' Windows Update last checked: {update_scan}.' if update_scan else ''
         return 'Needs attention', f'Windows Update reports {count}.{scan}\nWhat to do: Install the pending updates in Settings > Windows Update, restart if prompted, then run this check again.'
     elif kind == 'screen_lock':

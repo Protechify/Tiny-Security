@@ -186,7 +186,7 @@ def validate_observed(check_id, observed):
                      'quick_scan_age_days', 'full_scan_age_days'},
         'firewall': {'profiles'}, 'bitlocker': {'volume_status', 'protection_status', 'encryption_percentage'},
         'filevault': {'enabled'}, 'mac_firewall': {'enabled'}, 'os_version': {'version'}, 'security_patch': {'patch_date'},
-        'updates': {'status', 'last_checked_at', 'pending_count', 'reboot_required', 'scan_source', 'downloaded_count', 'error_detail'},
+        'updates': {'status', 'last_checked_at', 'pending_count', 'required_update_count', 'optional_update_count', 'driver_update_count', 'hidden_update_count', 'reboot_required', 'scan_source', 'downloaded_count', 'error_detail'},
         'screen_lock': {'confirmed', 'screen_saver_active', 'require_logon_on_resume', 'timeout_seconds', 'screen_saver_file', 'signin_after_sleep'},
     }
     if check_id not in fields or set(observed) - fields[check_id] - {'checked_at', 'remediation'}:
@@ -202,7 +202,7 @@ def validate_observed(check_id, observed):
         profiles = observed['profiles']
         if not isinstance(profiles, dict) or set(profiles) - {'Domain', 'Private', 'Public'} or any(type(v) is not bool for v in profiles.values()):
             raise HTTPException(422, 'Invalid firewall profile values.')
-    for key in ('signature_age_days', 'encryption_percentage', 'quick_scan_age_days', 'full_scan_age_days', 'pending_count', 'timeout_seconds', 'downloaded_count'):
+    for key in ('signature_age_days', 'encryption_percentage', 'quick_scan_age_days', 'full_scan_age_days', 'pending_count', 'required_update_count', 'optional_update_count', 'driver_update_count', 'hidden_update_count', 'timeout_seconds', 'downloaded_count'):
         if key in observed and observed[key] is not None and (type(observed[key]) not in (int, float) or not 0 <= observed[key] <= 100000):
             raise HTTPException(422, 'Invalid numeric collected value.')
     for key in ('version', 'volume_status', 'protection_status', 'patch_date', 'signature_last_updated', 'quick_scan_end_time', 'full_scan_end_time', 'status', 'last_checked_at', 'signin_after_sleep'):

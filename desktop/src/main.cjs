@@ -172,9 +172,12 @@ async function collectWindows(checkId) {
     updates: '$session=New-Object -ComObject Microsoft.Update.Session; $searcher=$session.CreateUpdateSearcher(); $found=$searcher.Search("IsInstalled=0 and IsHidden=0 and Type=\'Software\'"); $last=$null; try { $candidate=$searcher.LastSearchSuccessDate; if($candidate){$last=([datetime]$candidate).ToUniversalTime().ToString(\'o\')} } catch {}; if(-not $last){ try { $raw=(Get-ItemProperty -Path \'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\Results\\Detect\' -Name LastSuccessTime -ErrorAction Stop).LastSuccessTime; if($raw){$last=([datetime]::Parse($raw)).ToUniversalTime().ToString(\'o\')} } catch {} }; if(-not $last){ try { $raw=(Get-ItemProperty -Path \'HKLM:\\SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings\' -Name LastUpdateCheckTime -ErrorAction Stop).LastUpdateCheckTime; if($raw){$last=([datetime]::FromFileTimeUtc([int64]$raw)).ToString(\'o\')} } catch {} }; [PSCustomObject]@{Status=$(if($found.Updates.Count -gt 0){\'updates_available\'}else{\'up_to_date\'}); PendingCount=$found.Updates.Count; LastCheckedAt=$last} | ConvertTo-Json -Compress',
     screen_lock: '$key=Get-ItemProperty -Path \'HKCU:\\Control Panel\\Desktop\' -ErrorAction Stop; [PSCustomObject]@{Active=($key.ScreenSaveActive -eq \'1\'); RequireLogon=($key.ScreenSaverIsSecure -eq \'1\'); TimeoutSeconds=$(try{[int]$key.ScreenSaveTimeOut}catch{0}); ScreenSaverFile=[string]$key.\'SCRNSAVE.EXE\'; SigninAfterSleep=$null} | ConvertTo-Json -Compress',
   };
+  // Keep the normal device check responsive: use Windows' local update cache
+  // instead of starting a potentially two-minute online catalogue search.
+  scripts.updates = scripts.updates.replace('$searcher=$session.CreateUpdateSearcher();', '$searcher=$session.CreateUpdateSearcher(); $searcher.Online=$false;');
   if (!Object.hasOwn(scripts, checkId)) throw new Error('Rejected an unsupported Windows check.');
   try {
-    const data = JSON.parse(await runWindowsPowerShell(scripts[checkId], checkId === 'updates' ? 120000 : 45000));
+    const data = JSON.parse(await runWindowsPowerShell(scripts[checkId], checkId === 'updates' ? 20000 : 45000));
     if (checkId === 'defender') {
       const observed = {
         antivirus_enabled: data.AntivirusEnabled,
@@ -197,7 +200,7 @@ async function collectWindows(checkId) {
       if (!['Domain', 'Private', 'Public'].every(k => typeof profiles[k] === 'boolean')) throw new Error('One or more firewall profiles could not be read.');
       return { profiles };
     }
-    if (checkId === 'updates') return { status: data.Status, last_checked_at: data.LastCheckedAt || null, pending_count: Number(data.PendingCount) };
+    if (checkId === 'updates') return { status: data.Status, last_checked_at: data.LastCheckedAt || null, pending_count: Number(data.PendingCount), scan_source: 'cached', reboot_required: null, error_detail: null };
     if (checkId === 'screen_lock') return { screen_saver_active: data.Active === true, require_logon_on_resume: data.RequireLogon === true, timeout_seconds: Number(data.TimeoutSeconds) || 0, screen_saver_file: String(data.ScreenSaverFile || ''), signin_after_sleep: null };
     if (!data || typeof data.VolumeStatus !== 'string' || typeof data.ProtectionStatus !== 'string') throw new Error('Invalid BitLocker response.');
     return { volume_status: data.VolumeStatus, protection_status: data.ProtectionStatus, encryption_percentage: data.EncryptionPercentage };
